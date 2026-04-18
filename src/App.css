@@ -8,6 +8,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 16px;
+  margin-top: 24px;
   margin-bottom: 20px;
 }
 
@@ -600,15 +601,30 @@
 }
 
 .add-card-plus {
-  width: 64px;
-  height: 64px;
+  width: 88px;
+  height: 88px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  border: 2px solid rgba(107, 138, 122, 0.72);
-  color: var(--brand-deep);
-  font-size: 2rem;
   line-height: 1;
+}
+
+.add-card-icon {
+  width: 60px;
+  height: 60px;
+}
+
+.add-card-icon-ring {
+  fill: none;
+  stroke: rgba(107, 138, 122, 0.72);
+  stroke-width: 2.6;
+}
+
+.add-card-icon-plus {
+  fill: none;
+  stroke: var(--brand-deep);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .add-card-text {
@@ -820,7 +836,7 @@ select:focus {
 
 .toggle-switch-top {
   position: absolute;
-  top: 0;
+  top: 2px;
   right: 0;
   padding: 8px 10px;
   border-radius: 18px;

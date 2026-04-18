@@ -38,6 +38,15 @@ function ChevronIcon({ direction }: { direction: 'left' | 'right' }) {
   )
 }
 
+function AddCombinationIcon() {
+  return (
+    <svg viewBox="0 0 72 72" aria-hidden="true" focusable="false" className="add-card-icon">
+      <circle cx="36" cy="36" r="24" className="add-card-icon-ring" />
+      <path d="M36 25v22M25 36h22" className="add-card-icon-plus" />
+    </svg>
+  )
+}
+
 function createTier(matchCount: number): MatchTier {
   return { id: createId('tier'), matchCount }
 }
@@ -634,6 +643,61 @@ function App() {
 
   return (
     <main className="app-shell">
+      <section className="hero-panel">
+        <div>
+          <span className="eyebrow">Scritchy</span>
+          <h1>刮刮乐模拟器收益期望计算器</h1>
+          <p className="hero-copy">
+            顶部控制全局运气等级和倍率；每个组合都可以单独启用、维护卡面等级，并切换正在编辑的运气等级。卡面等级从 0 开始，奖惩金额按 A(n)=round(base×1.3^n) 计算后，再叠加全局倍率。
+          </p>
+        </div>
+        <div className="hero-stats">
+          <article>
+            <span>启用组合</span>
+            <strong>{activeResults.length} / {combinations.length}</strong>
+          </article>
+          <article>
+            <span>最佳净收益</span>
+            <strong>{bestNet ? formatCurrency(bestNet.result.expectedNet) : '待补全'}</strong>
+            <small>{bestNet?.combination.name ?? '暂无有效组合'}</small>
+          </article>
+          <article>
+            <span>最佳 ROI</span>
+            <strong>{bestRoi ? formatPercent(bestRoi.result.roi) : '待补全'}</strong>
+            <small>{bestRoi?.combination.name ?? '暂无有效组合'}</small>
+          </article>
+        </div>
+      </section>
+
+      <section className="toolbar">
+        <div className="toolbar-group">
+          <button
+            className="secondary-button"
+            onClick={() => {
+              const confirmed = window.confirm('确定重置为示例组合吗？当前已有配置会被替换。')
+              if (!confirmed) {
+                return
+              }
+
+              setCombinations(createExamples(settings.luckLevels))
+            }}
+          >
+            重置示例
+          </button>
+        </div>
+        <div className="toolbar-group">
+          <button className="secondary-button" onClick={() => exportCombinations(combinations)}>
+            导出 JSON
+          </button>
+          <button className="secondary-button" onClick={() => fileInputRef.current?.click()}>
+            导入 JSON
+          </button>
+          <input id={fileInputId} ref={fileInputRef} type="file" accept="application/json" onChange={handleImport} hidden />
+        </div>
+      </section>
+
+      {notice ? <p className="notice-banner">{notice}</p> : null}
+
       <section className="global-controls">
         <article className="global-control-card">
           <span>全局运气等级</span>
@@ -698,56 +762,6 @@ function App() {
         </article>
       </section>
 
-      <section className="hero-panel">
-        <div>
-          <span className="eyebrow">Scritchy</span>
-          <h1>刮刮乐模拟器收益期望计算器</h1>
-          <p className="hero-copy">
-            顶部控制全局运气等级和倍率；每个组合都可以单独启用、维护卡面等级，并切换正在编辑的运气等级。卡面等级从 0 开始，奖惩金额按 A(n)=round(base×1.3^n) 计算后，再叠加全局倍率。
-          </p>
-        </div>
-        <div className="hero-stats">
-          <article>
-            <span>启用组合</span>
-            <strong>{activeResults.length} / {combinations.length}</strong>
-          </article>
-          <article>
-            <span>最佳净收益</span>
-            <strong>{bestNet ? formatCurrency(bestNet.result.expectedNet) : '待补全'}</strong>
-            <small>{bestNet?.combination.name ?? '暂无有效组合'}</small>
-          </article>
-          <article>
-            <span>最佳 ROI</span>
-            <strong>{bestRoi ? formatPercent(bestRoi.result.roi) : '待补全'}</strong>
-            <small>{bestRoi?.combination.name ?? '暂无有效组合'}</small>
-          </article>
-        </div>
-      </section>
-
-      <section className="toolbar">
-        <div className="toolbar-group">
-          <button
-            className="secondary-button"
-            onClick={() => {
-              setCombinations(createExamples(settings.luckLevels))
-            }}
-          >
-            重置示例
-          </button>
-        </div>
-        <div className="toolbar-group">
-          <button className="secondary-button" onClick={() => exportCombinations(combinations)}>
-            导出 JSON
-          </button>
-          <button className="secondary-button" onClick={() => fileInputRef.current?.click()}>
-            导入 JSON
-          </button>
-          <input id={fileInputId} ref={fileInputRef} type="file" accept="application/json" onChange={handleImport} hidden />
-        </div>
-      </section>
-
-      {notice ? <p className="notice-banner">{notice}</p> : null}
-
       <section className="comparison-panel">
         <div className="panel-heading">
           <div>
@@ -795,7 +809,6 @@ function App() {
             <div className="combo-summary">
               <div className="summary-main">
                 <div className="summary-heading">
-                  <span className="card-tag">组合编辑</span>
                   <label className="toggle-switch toggle-switch-top" aria-label={`${combination.name || '当前组合'}启用状态`}>
                     <input
                       type="checkbox"
@@ -885,7 +898,9 @@ function App() {
           </article>
         ))}
         <button className="combo-card combo-card-add" onClick={openCreateModal} aria-label="新增组合">
-          <span className="add-card-plus">+</span>
+          <span className="add-card-plus">
+            <AddCombinationIcon />
+          </span>
           <span className="add-card-text">新增组合</span>
         </button>
       </section>
