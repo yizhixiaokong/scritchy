@@ -13,12 +13,46 @@ export function formatPercent(value: number) {
   return `${(value * 100).toFixed(2)}%`
 }
 
+function trimTrailingZeros(value: string) {
+  return value.replace(/\.0+$|(\.\d*[1-9])0+$/, '$1')
+}
+
+export function formatCompactCurrency(value: number) {
+  const absoluteValue = Math.abs(value)
+  const sign = value < 0 ? '-' : ''
+
+  const compactUnits = [
+    { threshold: 1_000_000_000_000, suffix: 'T' },
+    { threshold: 1_000_000_000, suffix: 'B' },
+    { threshold: 1_000_000, suffix: 'M' },
+    { threshold: 1_000, suffix: 'K' },
+  ]
+
+  const unit = compactUnits.find((entry) => absoluteValue >= entry.threshold)
+  if (!unit) {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 2,
+    }).format(value)
+  }
+
+  const scaledValue = absoluteValue / unit.threshold
+  const fractionDigits = scaledValue >= 100 ? 0 : scaledValue >= 10 ? 1 : 2
+  return `${sign}$${trimTrailingZeros(scaledValue.toFixed(fractionDigits))}${unit.suffix}`
+}
+
 export function formatCurrency(value: number) {
-  return new Intl.NumberFormat('zh-CN', {
+  const fullCurrency = new Intl.NumberFormat('en-US', {
     style: 'currency',
-    currency: 'CNY',
+    currency: 'USD',
     maximumFractionDigits: 2,
   }).format(value)
+  const compactCurrency = formatCompactCurrency(value)
+
+  return compactCurrency === fullCurrency
+    ? fullCurrency
+    : `${fullCurrency} (${compactCurrency})`
 }
 
 export function parseProbabilityInput(input: string): number | null {
