@@ -8,7 +8,7 @@ import {
   getCardLevelMultiplier,
   getLuckLevelLabel,
 } from './lib/gameConfig'
-import { calculateCombination, formatCurrency, formatCurrencyByUnit, formatPercent, getAmountUnitScale } from './lib/scratcher'
+import { calculateCombination, formatCompactCurrency, formatCurrency, formatCurrencyByUnit, formatPercent, getAmountUnitScale } from './lib/scratcher'
 import {
   exportCombinations,
   importCombinations,
@@ -303,6 +303,15 @@ function formatAmountInputHintByUnit(value: string | number, unit: AmountUnit) {
 
   const absoluteValue = parsedValue * getAmountUnitScale(unit)
   return formatCurrencyByUnit(absoluteValue, unit)
+}
+
+function formatCompactAmountInputHint(value: string | number, unit: AmountUnit) {
+  const parsedValue = parseAmountInputValue(value)
+  if (parsedValue === null) {
+    return ''
+  }
+
+  return formatCompactCurrency(parsedValue * getAmountUnitScale(unit))
 }
 
 function getDefaultTriggerThresholdLabel(tiers: MatchTier[]) {
@@ -810,13 +819,6 @@ function App() {
     setEditingLuckLevel((current) => (nextLuckLevels.includes(current) ? current : fallbackLevel))
   }
 
-  const shiftGlobalMultiplier = (delta: number) => {
-    setSettings((current) => ({
-      ...current,
-      rewardMultiplierPercent: Math.max(-100, Number((current.rewardMultiplierPercent + delta).toFixed(2))),
-    }))
-  }
-
   const shiftEditingLuckLevel = (delta: -1 | 1) => {
     setEditingLuckLevel((current) => shiftLuckLevel(settings.luckLevels, current, delta))
   }
@@ -865,142 +867,156 @@ function App() {
 
   return (
     <main className="app-shell">
-      <section className="hero-panel">
-        <div className="hero-intro">
-          <span className="eyebrow">Scritchy</span>
-          <h1>刮刮乐模拟器收益期望计算器</h1>
-          <p className="hero-copy">
-            顶部控制全局运气等级和倍率；每个组合都可以单独启用、维护卡面等级，并切换正在编辑的运气等级。卡面等级从 0 开始，奖惩金额按 A(n)=round(base×1.3^n) 计算后，再叠加全局倍率。
-          </p>
-        </div>
-        <div className="hero-stats">
-          <article>
-            <span>启用组合</span>
-            <strong>{activeResults.length} / {combinations.length}</strong>
-          </article>
-          <article>
-            <span>最佳净收益</span>
-            <strong>{bestNet ? formatCurrency(bestNet.result.expectedNet) : '待补全'}</strong>
-            <small>{bestNet?.combination.name ?? '暂无有效组合'}</small>
-          </article>
-          <article>
-            <span>最佳 ROI</span>
-            <strong>{bestRoi ? formatPercent(bestRoi.result.roi) : '待补全'}</strong>
-            <small>{bestRoi?.combination.name ?? '暂无有效组合'}</small>
-          </article>
-        </div>
-      </section>
-
-      <section className="toolbar">
-        <div className="toolbar-group">
-          <button
-            className="secondary-button"
-            onClick={() => {
-              const confirmed = window.confirm('确定重置为示例组合吗？当前已有配置会被替换。')
-              if (!confirmed) {
-                return
-              }
-
-              const nextSeed = createExampleSeed(settings.luckLevels)
-              setGroups(nextSeed.groups)
-              setCombinations(nextSeed.combinations)
-            }}
-          >
-            重置示例
-          </button>
-        </div>
-        <div className="toolbar-group">
-          <button
-            className="secondary-button"
-            onClick={() => setGroups((current) => [...current, createGroup(`分组 ${current.length + 1}`)])}
-          >
-            新增分组
-          </button>
-          <button className="secondary-button" onClick={() => exportCombinations(groups, combinations)}>
-            导出 JSON
-          </button>
-          <button className="secondary-button" onClick={() => fileInputRef.current?.click()}>
-            导入 JSON
-          </button>
-          <input id={fileInputId} ref={fileInputRef} type="file" accept="application/json" onChange={handleImport} hidden />
-        </div>
-      </section>
-
-      {notice ? <p className="notice-banner">{notice}</p> : null}
-
-      <section className="global-controls">
-        <article className="global-control-card">
-          <span>全局运气等级</span>
-          <div className="stepper-row luck-stepper">
-            <button
-              className="secondary-button small stepper-button"
-              onClick={() => shiftGlobalLuckLevel(-1)}
-              disabled={settings.luckLevel === settings.luckLevels[0]}
-              aria-label="切换到更低的全局运气等级"
-            >
-              <ChevronIcon direction="left" />
-            </button>
-            <div className="luck-display" aria-live="polite">
-              <strong>{getLuckLevelLabel(settings.luckLevel)}</strong>
-              <div className="luck-meter" aria-hidden="true">
-                {settings.luckLevels.map((level) => (
-                  <span key={level} className={level <= settings.luckLevel ? 'is-filled' : ''} />
-                ))}
-              </div>
+      <section className="top-deck">
+        <section className="hero-panel">
+          <div className="hero-intro">
+            <div className="hero-copy-stack">
+              <span className="eyebrow">Scritchy Studio</span>
+              <h1>刮刮乐组合收益工作台</h1>
+              <p className="hero-copy">
+                用精确枚举而不是蒙特卡洛去核算每一种刮法的期望奖惩、净收益和 ROI。顶部统一控制全局运气等级与倍率，每张卡片继续保留独立等级、手开建议和分组单位。
+              </p>
             </div>
+            <div className="hero-signals">
+              <span className="chip">精确枚举</span>
+              <span className="chip">自动手开建议</span>
+              <span className="chip">IndexedDB 持久化</span>
+            </div>
+          </div>
+          <div className="hero-stats">
+            <article>
+              <span>启用组合</span>
+              <strong>{activeResults.length} / {combinations.length}</strong>
+              <small>{groups.length} 个分组正在管理不同票种</small>
+            </article>
+            <article>
+              <span>最佳净收益</span>
+              <strong>{bestNet ? formatCurrency(bestNet.result.expectedNet) : '待补全'}</strong>
+              <small>{bestNet?.combination.name ?? '暂无有效组合'}</small>
+            </article>
+            <article>
+              <span>最佳 ROI</span>
+              <strong>{bestRoi ? formatPercent(bestRoi.result.roi) : '待补全'}</strong>
+              <small>{bestRoi?.combination.name ?? '暂无有效组合'}</small>
+            </article>
+          </div>
+        </section>
+
+        <div className="control-stack">
+          <section className="toolbar toolbar-grid">
             <button
-              className="secondary-button small stepper-button"
-              onClick={() => shiftGlobalLuckLevel(1)}
-              disabled={settings.luckLevel === settings.luckLevels[settings.luckLevels.length - 1]}
-              aria-label="切换到更高的全局运气等级"
+              className="secondary-button toolbar-button"
+              onClick={() => {
+                const confirmed = window.confirm('确定重置为示例组合吗？当前已有配置会被替换。')
+                if (!confirmed) {
+                  return
+                }
+
+                const nextSeed = createExampleSeed(settings.luckLevels)
+                setGroups(nextSeed.groups)
+                setCombinations(nextSeed.combinations)
+              }}
             >
-              <ChevronIcon direction="right" />
+              重置示例
             </button>
-          </div>
-          <div className="level-actions">
-            <button className="secondary-button small" onClick={removeLuckLevel} disabled={settings.luckLevels.length <= 1}>
-              删去最高等级
+            <button
+              className="secondary-button toolbar-button"
+              onClick={() => setGroups((current) => [...current, createGroup(`分组 ${current.length + 1}`)])}
+            >
+              新增分组
             </button>
-            <button className="secondary-button small" onClick={addLuckLevel}>
-              新增一级
+            <button className="secondary-button toolbar-button" onClick={() => exportCombinations(groups, combinations)}>
+              导出 JSON
             </button>
-          </div>
-          <small>当前共 {settings.luckLevels.length} 个可编辑运气等级，所有组合的收益、风险和对比都按当前等级计算。</small>
-        </article>
-        <article className="global-control-card">
-          <span>全局倍率</span>
-          <div className="stepper-row multiplier-row">
-            <button className="secondary-button small" onClick={() => shiftGlobalMultiplier(-5)}>
-              -5%
+            <button className="secondary-button toolbar-button" onClick={() => fileInputRef.current?.click()}>
+              导入 JSON
             </button>
-            <input
-              type="number"
-              step="0.1"
-              value={settings.rewardMultiplierPercent}
-              onWheel={preventWheelValueChange}
-              onChange={(event) =>
-                setSettings((current) => ({
-                  ...current,
-                  rewardMultiplierPercent: Number(event.target.value),
-                }))
-              }
-            />
-            <button className="secondary-button small" onClick={() => shiftGlobalMultiplier(5)}>
-              +5%
-            </button>
-          </div>
-          <small>倍率只放大奖惩，不影响成本。例如 45 表示所有奖惩额外增加 45%。</small>
-        </article>
-        <article className="global-control-card restart-control-card">
-          <span>本轮进度</span>
-          <div className="restart-control-body">
-            <strong>快速重开</strong>
-            <p>把全局运气等级和所有组合卡面等级一键归零，但保留等级上限与现有配置。</p>
-          </div>
-          <button className="restart-button" onClick={resetRunProgress}>
-            重开
-          </button>
-        </article>
+            <input id={fileInputId} ref={fileInputRef} type="file" accept="application/json" onChange={handleImport} hidden />
+          </section>
+
+          {notice ? <p className="notice-banner">{notice}</p> : null}
+
+          <section className="global-controls">
+            <article className="global-control-card">
+              <div className="control-card-header">
+                <span className="control-card-label">全局运气等级</span>
+              </div>
+              <div className="control-card-body">
+                <div className="stepper-row luck-stepper">
+                  <button
+                    className="secondary-button small stepper-button"
+                    onClick={() => shiftGlobalLuckLevel(-1)}
+                    disabled={settings.luckLevel === settings.luckLevels[0]}
+                    aria-label="切换到更低的全局运气等级"
+                  >
+                    <ChevronIcon direction="left" />
+                  </button>
+                  <div className="luck-display" aria-live="polite">
+                    <strong>{getLuckLevelLabel(settings.luckLevel)}</strong>
+                    <div className="luck-meter" aria-hidden="true">
+                      {settings.luckLevels.map((level) => (
+                        <span key={level} className={level <= settings.luckLevel ? 'is-filled' : ''} />
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    className="secondary-button small stepper-button"
+                    onClick={() => shiftGlobalLuckLevel(1)}
+                    disabled={settings.luckLevel === settings.luckLevels[settings.luckLevels.length - 1]}
+                    aria-label="切换到更高的全局运气等级"
+                  >
+                    <ChevronIcon direction="right" />
+                  </button>
+                </div>
+              </div>
+              <div className="control-card-footer luck-card-footer">
+                <small className="control-card-note">当前共 {settings.luckLevels.length} 个可编辑运气等级，所有组合的收益、风险和对比都按当前等级计算。</small>
+                <div className="level-actions control-card-actions">
+                  <button className="secondary-button small" onClick={removeLuckLevel} disabled={settings.luckLevels.length <= 1}>
+                    减少上限
+                  </button>
+                  <button className="secondary-button small" onClick={addLuckLevel}>
+                    增加上限
+                  </button>
+                </div>
+              </div>
+            </article>
+            <article className="global-control-card">
+              <div className="control-card-header">
+                <span className="control-card-label">全局倍率</span>
+              </div>
+              <div className="control-card-body">
+                <div className="multiplier-row multiplier-field-wrap">
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={settings.rewardMultiplierPercent}
+                    onWheel={preventWheelValueChange}
+                    onChange={(event) =>
+                      setSettings((current) => ({
+                        ...current,
+                        rewardMultiplierPercent: Number(event.target.value),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+              <small className="control-card-note">倍率只放大奖惩，不影响成本。例如 45 表示所有奖惩额外增加 45%。</small>
+            </article>
+            <article className="global-control-card restart-control-card">
+              <div className="control-card-header">
+                <span className="control-card-label">本轮进度</span>
+              </div>
+              <div className="restart-control-body control-card-body">
+                <strong>快速重开</strong>
+                <p>把全局运气等级和所有组合卡面等级一键归零，但保留等级上限与现有配置。</p>
+              </div>
+              <button className="restart-button" onClick={resetRunProgress}>
+                重开
+              </button>
+            </article>
+          </section>
+        </div>
       </section>
 
       <section className="comparison-panel">
@@ -1072,18 +1088,6 @@ function App() {
                   </div>
                 </div>
                 <div className="group-section-actions">
-                  <button
-                    className="secondary-button"
-                    onClick={() =>
-                      setCollapsedGroupIds((current) =>
-                        current.includes(group.id)
-                          ? current.filter((entry) => entry !== group.id)
-                          : [...current, group.id],
-                      )
-                    }
-                  >
-                    {isCollapsed ? '展开分组' : '收起分组'}
-                  </button>
                   <label className="group-unit-field">
                     <span>基础单位</span>
                     <select
@@ -1105,21 +1109,35 @@ function App() {
                       <option value="T">T</option>
                     </select>
                   </label>
-                  <button className="secondary-button" onClick={() => openCreateModal(group.id)}>
-                    新增组合
-                  </button>
-                  <button
-                    className="text-button danger"
-                    onClick={() => {
-                      if (groups.length <= 1 || groupResults.length > 0) {
-                        return
+                  <div className="group-action-buttons">
+                    <button
+                      className="secondary-button"
+                      onClick={() =>
+                        setCollapsedGroupIds((current) =>
+                          current.includes(group.id)
+                            ? current.filter((entry) => entry !== group.id)
+                            : [...current, group.id],
+                        )
                       }
-                      setGroups((current) => current.filter((entry) => entry.id !== group.id))
-                    }}
-                    disabled={groups.length <= 1 || groupResults.length > 0}
-                  >
-                    删除分组
-                  </button>
+                    >
+                      {isCollapsed ? '展开分组' : '收起分组'}
+                    </button>
+                    <button className="secondary-button" onClick={() => openCreateModal(group.id)}>
+                      新增组合
+                    </button>
+                    <button
+                      className="secondary-button group-delete-button"
+                      onClick={() => {
+                        if (groups.length <= 1 || groupResults.length > 0) {
+                          return
+                        }
+                        setGroups((current) => current.filter((entry) => entry.id !== group.id))
+                      }}
+                      disabled={groups.length <= 1 || groupResults.length > 0}
+                    >
+                      删除分组
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1140,8 +1158,8 @@ function App() {
                     </span>
                     <span className="toggle-label">{combination.enabled ? '已启用' : '已停用'}</span>
                   </label>
+                  <h2>{combination.name || '未命名组合'}</h2>
                 </div>
-                <h2>{combination.name || '未命名组合'}</h2>
                 <p className="summary-copy">{combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位 · 当前按 {getLuckLevelLabel(settings.luckLevel)}</p>
                 <div className="summary-badges">
                   {getCombinationBadges(combination, result).map((badge) => (
@@ -1156,19 +1174,35 @@ function App() {
                 <div className="summary-level-strip">
                   <div className="level-copy">
                     <span>卡面等级</span>
-                    <strong>{getCardLevelLabel(combination.cardLevel)}</strong>
                     <small>
                       当前按 x{getCardLevelMultiplier(combination.cardLevel).toFixed(2)} 倍结算，单项奖惩使用 A({combination.cardLevel})=round(base×1.3^{combination.cardLevel}) 取整
                     </small>
                   </div>
-                  <div className="stepper-row small-stepper level-stepper">
-                    <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.max(0, current.cardLevel - 1) }))} disabled={combination.cardLevel <= 0}>
-                      -
-                    </button>
-                    <strong>{combination.cardLevel}</strong>
-                    <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: current.cardLevel + 1 }))}>
-                      +
-                    </button>
+                  <div className="level-side">
+                    <div className="level-badge">
+                      <strong>{getCardLevelLabel(combination.cardLevel)}</strong>
+                    </div>
+                    <div className="level-stepper-vertical">
+                      <button
+                        className="secondary-button small level-arrow-button"
+                        onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: current.cardLevel + 1 }))}
+                        aria-label="提升卡面等级"
+                      >
+                        <span className="level-arrow level-arrow-up" aria-hidden="true">
+                          <ChevronIcon direction="right" />
+                        </span>
+                      </button>
+                      <button
+                        className="secondary-button small level-arrow-button"
+                        onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.max(0, current.cardLevel - 1) }))}
+                        disabled={combination.cardLevel <= 0}
+                        aria-label="降低卡面等级"
+                      >
+                        <span className="level-arrow level-arrow-down" aria-hidden="true">
+                          <ChevronIcon direction="right" />
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1287,8 +1321,11 @@ function App() {
                     ))}
                   </select>
                 </label>
-                <label>
-                  <span>购卡成本</span>
+                <label className="money-field-card">
+                  <div className="field-label-row">
+                    <span>购卡成本</span>
+                    <small className="inline-field-hint">{formatAmountInputHintByUnit(combinationModal.draft.cost / modalUnitScale, modalUnit)}</small>
+                  </div>
                   <div className="money-input-stack">
                     <input
                       type="number"
@@ -1298,7 +1335,6 @@ function App() {
                       onWheel={preventWheelValueChange}
                       onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) * modalUnitScale }))}
                     />
-                    <small className="money-input-hint">{formatAmountInputHintByUnit(combinationModal.draft.cost / modalUnitScale, modalUnit)}</small>
                   </div>
                 </label>
                 <label>
@@ -1551,7 +1587,7 @@ function App() {
                         const rewardInputValue = draftInputValues[rewardInputKey] ?? String((rewardEntry?.reward ?? 0) / modalUnitScale)
 
                         return (
-                          <div key={`${symbol.id}-${tier.id}`} className="money-input-stack money-input-cell">
+                          <div key={`${symbol.id}-${tier.id}`} className="money-input-stack money-input-cell compact-money-stack">
                             <input
                               type="text"
                               inputMode="decimal"
@@ -1619,7 +1655,9 @@ function App() {
                                 }))
                               }}
                             />
-                            <small className="money-input-hint">{formatAmountInputHintByUnit(rewardInputValue, modalUnit)}</small>
+                            {formatCompactAmountInputHint(rewardInputValue, modalUnit) ? (
+                              <small className="money-input-hint">{formatCompactAmountInputHint(rewardInputValue, modalUnit)}</small>
+                            ) : null}
                           </div>
                         )
                       })}

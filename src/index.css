@@ -1,18 +1,24 @@
 :root {
-  --paper: #f4eee2;
-  --paper-strong: #fbf8f1;
-  --ink: #2b241e;
-  --muted: #716459;
-  --line: rgba(104, 90, 74, 0.18);
-  --brand: #6b8a7a;
-  --brand-deep: #4c675b;
-  --brand-soft: rgba(107, 138, 122, 0.12);
-  --foil: #d8c7a0;
-  --good: #337255;
-  --bad: #a35d52;
-  --shadow: 0 20px 44px rgba(71, 56, 43, 0.12);
-  --display: 'Arial Black', 'Bahnschrift', 'Trebuchet MS', 'Segoe UI', sans-serif;
-  --body: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --paper: #f4ede0;
+  --paper-strong: #fbf7ef;
+  --paper-deep: #ebe2d2;
+  --ink: #22241f;
+  --ink-soft: #2f342d;
+  --muted: #6f6658;
+  --line: rgba(86, 74, 59, 0.16);
+  --line-strong: rgba(86, 74, 59, 0.24);
+  --brand: #315d54;
+  --brand-deep: #173730;
+  --brand-soft: rgba(49, 93, 84, 0.1);
+  --accent: #b4743d;
+  --accent-soft: rgba(180, 116, 61, 0.14);
+  --foil: #dcc297;
+  --good: #256a49;
+  --bad: #9b493d;
+  --shadow: 0 22px 52px rgba(52, 39, 24, 0.12);
+  --shadow-soft: 0 12px 28px rgba(52, 39, 24, 0.08);
+  --display: 'Georgia', 'Palatino Linotype', 'Book Antiqua', 'Songti SC', serif;
+  --body: 'Bahnschrift', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --mono: 'Cascadia Code', Consolas, monospace;
   font-family: var(--body);
   font-synthesis: none;
@@ -21,10 +27,10 @@
   -moz-osx-font-smoothing: grayscale;
   color: var(--ink);
   background:
-    radial-gradient(circle at 12% 14%, rgba(255, 255, 255, 0.78), transparent 18%),
-    radial-gradient(circle at 88% 10%, rgba(216, 199, 160, 0.32), transparent 16%),
-    radial-gradient(circle at 82% 72%, rgba(203, 219, 208, 0.26), transparent 20%),
-    linear-gradient(160deg, #f3ede3 0%, #ece4d7 48%, #e2ddd2 100%);
+    radial-gradient(circle at 12% 12%, rgba(255, 255, 255, 0.82), transparent 20%),
+    radial-gradient(circle at 88% 8%, rgba(180, 116, 61, 0.14), transparent 18%),
+    radial-gradient(circle at 84% 72%, rgba(49, 93, 84, 0.1), transparent 22%),
+    linear-gradient(180deg, #f6efe5 0%, #efe5d8 48%, #e6dece 100%);
 }
 
 * {
@@ -40,14 +46,27 @@ body,
 body {
   margin: 0;
   background-image:
-    radial-gradient(circle, rgba(255, 255, 255, 0.28) 0 1px, transparent 1px),
-    radial-gradient(circle, rgba(160, 176, 166, 0.12) 0 1px, transparent 1px);
-  background-size: 26px 26px, 34px 34px;
-  background-position: 0 0, 13px 11px;
+    linear-gradient(rgba(112, 98, 80, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(112, 98, 80, 0.04) 1px, transparent 1px),
+    radial-gradient(circle at top, rgba(255, 255, 255, 0.38), transparent 42%);
+  background-size: 100% 42px, 42px 100%, 100% 100%;
+  background-position: 0 0, 0 0, 0 0;
 }
 
 button,
 input,
 select {
   font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+#root {
+  isolation: isolate;
 }
