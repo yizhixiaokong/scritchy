@@ -301,12 +301,27 @@ function App() {
       <section className="global-controls">
         <article className="global-control-card">
           <span>全局运气等级</span>
-          <div className="stepper-row">
-            <button className="secondary-button small" onClick={() => shiftGlobalLuckLevel(-1)} disabled={settings.luckLevel === LUCK_LEVELS[0]}>
+          <div className="stepper-row luck-stepper">
+            <button
+              className="secondary-button small stepper-button"
+              onClick={() => shiftGlobalLuckLevel(-1)}
+              disabled={settings.luckLevel === LUCK_LEVELS[0]}
+            >
               ←
             </button>
-            <strong>{LUCK_LEVEL_LABELS[settings.luckLevel]}</strong>
-            <button className="secondary-button small" onClick={() => shiftGlobalLuckLevel(1)} disabled={settings.luckLevel === LUCK_LEVELS[LUCK_LEVELS.length - 1]}>
+            <div className="luck-display" aria-live="polite">
+              <strong>{LUCK_LEVEL_LABELS[settings.luckLevel]}</strong>
+              <div className="luck-meter" aria-hidden="true">
+                {LUCK_LEVELS.map((level) => (
+                  <span key={level} className={level <= settings.luckLevel ? 'is-filled' : ''} />
+                ))}
+              </div>
+            </div>
+            <button
+              className="secondary-button small stepper-button"
+              onClick={() => shiftGlobalLuckLevel(1)}
+              disabled={settings.luckLevel === LUCK_LEVELS[LUCK_LEVELS.length - 1]}
+            >
               →
             </button>
           </div>
