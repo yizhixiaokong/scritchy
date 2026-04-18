@@ -256,6 +256,49 @@
   color: var(--muted);
 }
 
+.summary-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.summary-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.summary-badge.tone-good {
+  color: var(--good);
+  background: rgba(36, 97, 59, 0.1);
+  border-color: rgba(36, 97, 59, 0.18);
+}
+
+.summary-badge.tone-warn {
+  color: var(--brand-deep);
+  background: rgba(199, 91, 18, 0.12);
+  border-color: rgba(199, 91, 18, 0.2);
+}
+
+.summary-badge.tone-bad {
+  color: var(--bad);
+  background: rgba(163, 54, 41, 0.1);
+  border-color: rgba(163, 54, 41, 0.18);
+}
+
+.summary-badge.tone-neutral {
+  color: var(--muted);
+  background: rgba(65, 45, 23, 0.06);
+  border-color: rgba(65, 45, 23, 0.12);
+}
+
 .summary-warning {
   color: var(--bad);
 }

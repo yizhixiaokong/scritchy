@@ -2,7 +2,7 @@ import { startTransition, useEffect, useId, useRef, useState } from 'react'
 import './App.css'
 import { calculateCombination, formatCurrency, formatPercent } from './lib/scratcher'
 import { exportCombinations, importCombinations, loadStoredCombinations, saveStoredCombinations } from './lib/storage'
-import type { CombinationConfig, MatchTier, SymbolConfig } from './types'
+import type { CalculationResult, CombinationConfig, MatchTier, SymbolConfig } from './types'
 
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
@@ -105,6 +105,52 @@ function createDefaultRewardEntries(tiers: MatchTier[]) {
 
 function buildSymbolRowTemplate(tierCount: number) {
   return `1.2fr minmax(110px, 0.8fr) repeat(${tierCount}, minmax(110px, 0.8fr)) auto`
+}
+
+type ComboBadge = {
+  label: string
+  tone: 'neutral' | 'good' | 'warn' | 'bad'
+}
+
+function getCombinationBadges(combination: CombinationConfig, result: CalculationResult): ComboBadge[] {
+  if (!result.valid) {
+    return [{ label: '待校验', tone: 'warn' }]
+  }
+
+  const hasPenalty = combination.symbols.some((symbol) =>
+    symbol.rewards.some((rewardEntry) => rewardEntry.reward < 0),
+  )
+  const lossProbability = result.payoutDistribution
+    .filter((bucket) => bucket.reward - combination.cost < 0)
+    .reduce((sum, bucket) => sum + bucket.probability, 0)
+  const penaltyHitProbability = result.payoutDistribution
+    .filter((bucket) => bucket.reward < 0)
+    .reduce((sum, bucket) => sum + bucket.probability, 0)
+  const volatilityRatio = combination.cost > 0 ? result.maxReward / combination.cost : result.maxReward
+
+  let riskLabel = '低风险'
+  let riskTone: ComboBadge['tone'] = 'good'
+
+  if (lossProbability >= 0.75 || penaltyHitProbability >= 0.18 || volatilityRatio >= 5) {
+    riskLabel = '高风险'
+    riskTone = 'bad'
+  } else if (lossProbability >= 0.45 || penaltyHitProbability >= 0.06 || volatilityRatio >= 2.5) {
+    riskLabel = '中风险'
+    riskTone = 'warn'
+  }
+
+  const badges: ComboBadge[] = [{ label: riskLabel, tone: riskTone }]
+
+  badges.push({
+    label: result.expectedNet >= 0 ? '正期望' : '负期望',
+    tone: result.expectedNet >= 0 ? 'good' : 'bad',
+  })
+
+  if (hasPenalty) {
+    badges.push({ label: '含扣钱项', tone: 'warn' })
+  }
+
+  return badges
 }
 
 function App() {
@@ -282,6 +328,13 @@ function App() {
                 <p className="summary-copy">
                   {combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位
                 </p>
+                <div className="summary-badges">
+                  {getCombinationBadges(combination, result).map((badge) => (
+                    <span key={`${combination.id}-${badge.label}`} className={`summary-badge tone-${badge.tone}`}>
+                      {badge.label}
+                    </span>
+                  ))}
+                </div>
                 {!result.valid ? <p className="summary-warning">有 {result.issues.length} 个校验问题待修正</p> : null}
               </div>
               <div className="summary-side">
