@@ -1,5 +1,5 @@
 import { applyCardLevelToReward } from './gameConfig'
-import type { CalculationResult, CombinationConfig, MatchTier } from '../types'
+import type { CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig } from '../types'
 
 const EPSILON = 1e-12
 const MAX_STATE_COUNT = 250000
@@ -140,6 +140,47 @@ function binomialCoefficient(total: number, choose: number) {
   return result
 }
 
+function calculateSymbolReward(
+  symbol: SymbolConfig,
+  openedCount: number,
+  tierMap: Map<string, MatchTier>,
+  cardLevel: number,
+  globalRewardScale: number,
+) {
+  let totalReward = 0
+
+  for (const rewardEntry of symbol.rewards) {
+    const tier = tierMap.get(rewardEntry.tierId)
+    if (!tier) {
+      continue
+    }
+
+    const completeSets = Math.floor(openedCount / tier.matchCount)
+    totalReward += completeSets * applyCardLevelToReward(rewardEntry.reward, cardLevel) * globalRewardScale
+  }
+
+  return totalReward
+}
+
+function calculateBestManualOpenReward(
+  symbol: SymbolConfig,
+  observedCount: number,
+  tierMap: Map<string, MatchTier>,
+  cardLevel: number,
+  globalRewardScale: number,
+) {
+  let bestReward = Number.NEGATIVE_INFINITY
+
+  for (let openedCount = 0; openedCount <= observedCount; openedCount += 1) {
+    bestReward = Math.max(
+      bestReward,
+      calculateSymbolReward(symbol, openedCount, tierMap, cardLevel, globalRewardScale),
+    )
+  }
+
+  return Number.isFinite(bestReward) ? bestReward : 0
+}
+
 export function calculateCombination(config: CombinationConfig, options: CalculationOptions): CalculationResult {
   const issues: string[] = []
   const parsedProbabilities = config.symbols.map((symbol) =>
@@ -270,17 +311,22 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
       maxReward: 0,
       ruleSummaries: defaultSummaries,
       payoutDistribution: [],
+      manualOpenResult: null,
     }
   }
 
   const counts = new Array(config.symbols.length).fill(0)
   const ruleContributionMap = new Map<string, number>()
   const payoutMap = new Map<number, number>()
+  const manualOpenPayoutMap = new Map<number, number>()
   let expectedGross = 0
   let maxReward = Number.NEGATIVE_INFINITY
+  let manualOpenExpectedGross = 0
+  let manualOpenMaxReward = Number.NEGATIVE_INFINITY
 
   const calculateStateReward = () => {
     let totalReward = 0
+    let manualOpenReward = 0
 
     for (const symbol of config.symbols) {
       const symbolIndex = symbolIndexMap.get(symbol.id)
@@ -288,30 +334,20 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
         continue
       }
 
-      for (const rewardEntry of symbol.rewards) {
-        const tier = tierMap.get(rewardEntry.tierId)
-        if (!tier) {
-          continue
-        }
-
-        const completeSets = Math.floor(counts[symbolIndex] / tier.matchCount)
-        const scaledReward = applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
-        const contribution = completeSets * scaledReward
-        totalReward += contribution
-
-        if (contribution === 0) {
-          continue
-        }
-
-        const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
-        ruleContributionMap.set(ruleKey, ruleContributionMap.get(ruleKey) ?? 0)
-      }
+      totalReward += calculateSymbolReward(symbol, counts[symbolIndex], tierMap, config.cardLevel, globalRewardScale)
+      manualOpenReward += calculateBestManualOpenReward(
+        symbol,
+        counts[symbolIndex],
+        tierMap,
+        config.cardLevel,
+        globalRewardScale,
+      )
     }
 
-    return totalReward
+    return { totalReward, manualOpenReward }
   }
 
-  const evaluateState = (probability: number, totalReward: number) => {
+  const evaluateState = (probability: number, totalReward: number, manualOpenReward: number) => {
     for (const symbol of config.symbols) {
       const symbolIndex = symbolIndexMap.get(symbol.id)
       if (symbolIndex === undefined) {
@@ -342,6 +378,8 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
 
     expectedGross += totalReward * probability
     payoutMap.set(totalReward, (payoutMap.get(totalReward) ?? 0) + probability)
+    manualOpenExpectedGross += manualOpenReward * probability
+    manualOpenPayoutMap.set(manualOpenReward, (manualOpenPayoutMap.get(manualOpenReward) ?? 0) + probability)
   }
 
   const visit = (symbolIndex: number, remaining: number, probability: number) => {
@@ -351,11 +389,12 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
       }
 
       counts[symbolIndex] = remaining
-      const totalReward = calculateStateReward()
+      const { totalReward, manualOpenReward } = calculateStateReward()
       maxReward = Math.max(maxReward, totalReward)
+      manualOpenMaxReward = Math.max(manualOpenMaxReward, manualOpenReward)
       const leafProbability = probability * probabilityValues[symbolIndex] ** remaining
       if (leafProbability > EPSILON) {
-        evaluateState(leafProbability, totalReward)
+        evaluateState(leafProbability, totalReward, manualOpenReward)
       }
       return
     }
@@ -371,6 +410,21 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   visit(0, config.scratchCount, 1)
 
   const expectedNet = expectedGross - config.cost
+  const nextManualOpenResult: ManualOpenResult = {
+    expectedGross: manualOpenExpectedGross,
+    expectedNet: manualOpenExpectedGross - config.cost,
+    roi: config.cost === 0 ? 0 : (manualOpenExpectedGross - config.cost) / config.cost,
+    maxReward: Number.isFinite(manualOpenMaxReward) ? manualOpenMaxReward : 0,
+    payoutDistribution: [...manualOpenPayoutMap.entries()]
+      .sort((left, right) => right[0] - left[0])
+      .map(([reward, probability]) => ({ reward, probability })),
+  }
+  const manualOpenResult =
+    nextManualOpenResult.expectedGross > expectedGross + EPSILON ||
+    nextManualOpenResult.maxReward > maxReward + EPSILON
+      ? nextManualOpenResult
+      : null
+
   return {
     valid: true,
     issues: [],
@@ -399,5 +453,6 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
     payoutDistribution: [...payoutMap.entries()]
       .sort((left, right) => right[0] - left[0])
       .map(([reward, probability]) => ({ reward, probability })),
+    manualOpenResult,
   }
 }

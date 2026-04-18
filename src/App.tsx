@@ -414,6 +414,10 @@ function getCombinationBadges(combination: CombinationConfig, result: Calculatio
     tone: result.expectedNet >= 0 ? 'good' : 'bad',
   })
 
+  if (result.manualOpenResult && result.manualOpenResult.expectedNet >= 0) {
+    badges.push({ label: '建议手开', tone: 'good' })
+  }
+
   if (hasPenalty) {
     badges.push({ label: '含扣钱项', tone: 'warn' })
   }
@@ -953,6 +957,10 @@ function App() {
                     <strong>{formatCurrency(combination.cost)}</strong>
                   </article>
                   <article>
+                    <span>单次最高结果</span>
+                    <strong className={result.maxReward >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.maxReward) : '待修正'}</strong>
+                  </article>
+                  <article>
                     <span>期望净收益</span>
                     <strong className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.expectedNet) : '待修正'}</strong>
                   </article>
@@ -960,10 +968,18 @@ function App() {
                     <span>ROI</span>
                     <strong className={result.roi >= 0 ? 'positive' : 'negative'}>{result.valid ? formatPercent(result.roi) : '待修正'}</strong>
                   </article>
-                  <article>
-                    <span>单次最高结果</span>
-                    <strong className={result.maxReward >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.maxReward) : '待修正'}</strong>
-                  </article>
+                  {result.valid && result.manualOpenResult ? (
+                    <>
+                      <article>
+                        <span>手开期望净收益</span>
+                        <strong className={result.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrency(result.manualOpenResult.expectedNet)}</strong>
+                      </article>
+                      <article>
+                        <span>手开 ROI</span>
+                        <strong className={result.manualOpenResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(result.manualOpenResult.roi)}</strong>
+                      </article>
+                    </>
+                  ) : null}
                 </div>
                 <div className="card-actions compact-actions">
                   <button className="primary-button action-edit-button" onClick={() => openEditModal(combination)}>
@@ -1302,10 +1318,14 @@ function App() {
                     luckLevel: settings.luckLevel,
                     rewardMultiplierPercent: settings.rewardMultiplierPercent,
                   })
+                  const visibleManualOpenDistribution = draftResult.manualOpenResult?.payoutDistribution.filter(
+                    (bucket) => bucket.probability >= MIN_VISIBLE_DISTRIBUTION_PROBABILITY,
+                  ) ?? []
                   const visiblePayoutDistribution = draftResult.payoutDistribution.filter(
                     (bucket) => bucket.probability >= MIN_VISIBLE_DISTRIBUTION_PROBABILITY,
                   )
                   const hiddenDistributionCount = draftResult.payoutDistribution.length - visiblePayoutDistribution.length
+                  const hiddenManualDistributionCount = (draftResult.manualOpenResult?.payoutDistribution.length ?? 0) - visibleManualOpenDistribution.length
 
                   return draftResult.valid ? (
                     <>
@@ -1327,6 +1347,35 @@ function App() {
                           <strong>{formatCurrency(draftResult.maxReward)}</strong>
                         </article>
                       </div>
+
+                      {draftResult.manualOpenResult ? (
+                        <>
+                          <div className="section-header compact manual-open-results-header">
+                            <div>
+                              <h4>可手开结果</h4>
+                              <p>按“先看见符号，再选择只打开最优区域”的口径额外计算。</p>
+                            </div>
+                          </div>
+                          <div className="result-grid manual-result-grid">
+                            <article>
+                              <span>手开期望奖惩</span>
+                              <strong className={draftResult.manualOpenResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrency(draftResult.manualOpenResult.expectedGross)}</strong>
+                            </article>
+                            <article>
+                              <span>手开期望净收益</span>
+                              <strong className={draftResult.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrency(draftResult.manualOpenResult.expectedNet)}</strong>
+                            </article>
+                            <article>
+                              <span>手开 ROI</span>
+                              <strong className={draftResult.manualOpenResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(draftResult.manualOpenResult.roi)}</strong>
+                            </article>
+                            <article>
+                              <span>手开最高结果</span>
+                              <strong>{formatCurrency(draftResult.manualOpenResult.maxReward)}</strong>
+                            </article>
+                          </div>
+                        </>
+                      ) : null}
 
                       <div className="details-grid">
                         <div>
@@ -1354,6 +1403,22 @@ function App() {
                             ))}
                           </ul>
                         </div>
+                        {draftResult.manualOpenResult ? (
+                          <div>
+                            <h4>手开结果分布</h4>
+                            {hiddenManualDistributionCount > 0 ? (
+                              <p>已隐藏 {hiddenManualDistributionCount} 条低于 0.01% 的小概率结果。</p>
+                            ) : null}
+                            <ul className="detail-list">
+                              {visibleManualOpenDistribution.map((bucket) => (
+                                <li key={`${combinationModal.draft.id}-manual-${bucket.reward}`}>
+                                  <span>{formatCurrency(bucket.reward)}</span>
+                                  <strong>{formatPercent(bucket.probability)}</strong>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
                       </div>
                     </>
                   ) : (

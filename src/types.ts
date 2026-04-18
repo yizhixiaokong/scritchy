@@ -45,6 +45,14 @@ export type PayoutBucket = {
   probability: number
 }
 
+export type ManualOpenResult = {
+  expectedGross: number
+  expectedNet: number
+  roi: number
+  maxReward: number
+  payoutDistribution: PayoutBucket[]
+}
+
 export type CalculationResult = {
   valid: boolean
   issues: string[]
@@ -56,4 +64,5 @@ export type CalculationResult = {
   maxReward: number
   ruleSummaries: RuleSummary[]
   payoutDistribution: PayoutBucket[]
+  manualOpenResult: ManualOpenResult | null
 }
