@@ -40,7 +40,15 @@ export function parseProbabilityInput(input: string): number | null {
   }
 
   const numeric = Number(normalized)
-  return Number.isFinite(numeric) ? numeric : null
+  if (!Number.isFinite(numeric)) {
+    return null
+  }
+
+  if (normalized.includes('.')) {
+    return numeric >= 0 && numeric <= 1 ? numeric : numeric / 100
+  }
+
+  return numeric / 100
 }
 
 function buildRuleLabel(rule: PrizeRule, symbolName: string) {
@@ -131,8 +139,8 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
     if (!Number.isInteger(rule.matchCount) || rule.matchCount < 1 || rule.matchCount > config.scratchCount) {
       issues.push(`第 ${index + 1} 条规则的凑满个数必须在 1 到 ${config.scratchCount} 之间。`)
     }
-    if (!Number.isFinite(rule.reward) || rule.reward < 0) {
-      issues.push(`第 ${index + 1} 条规则的奖励必须是大于等于 0 的数字。`)
+    if (!Number.isFinite(rule.reward)) {
+      issues.push(`第 ${index + 1} 条规则的奖励必须是有效数字。`)
     }
   })
 
@@ -185,7 +193,7 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
       const contribution = completeSets * rule.reward
       totalReward += contribution
 
-      if (contribution > 0) {
+      if (contribution !== 0) {
         ruleContributionMap.set(
           rule.id,
           (ruleContributionMap.get(rule.id) ?? 0) + contribution * probability,

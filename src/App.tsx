@@ -17,12 +17,12 @@ function createRule(symbolId: string, matchCount: number, reward: number): Prize
 }
 
 function createExamples(): CombinationConfig[] {
-  const apple = createSymbol('苹果', '38%')
-  const star = createSymbol('星星', '34%')
-  const bell = createSymbol('铃铛', '28%')
-  const coin = createSymbol('金币', '42%')
-  const clover = createSymbol('四叶草', '33%')
-  const crown = createSymbol('皇冠', '25%')
+  const apple = createSymbol('苹果', '38')
+  const star = createSymbol('星星', '34')
+  const bell = createSymbol('铃铛', '28')
+  const coin = createSymbol('金币', '42')
+  const clover = createSymbol('四叶草', '33')
+  const crown = createSymbol('皇冠', '25')
 
   return [
     {
@@ -53,9 +53,9 @@ function createExamples(): CombinationConfig[] {
 }
 
 function createBlankCombination(): CombinationConfig {
-  const apple = createSymbol('苹果', '40%')
-  const star = createSymbol('星星', '35%')
-  const diamond = createSymbol('钻石', '25%')
+  const apple = createSymbol('苹果', '40')
+  const star = createSymbol('星星', '35')
+  const diamond = createSymbol('钻石', '25')
 
   return {
     id: createId('combo'),
@@ -93,9 +93,25 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [notice, setNotice] = useState('')
   const [combinations, setCombinations] = useState<CombinationConfig[]>(() => loadStoredCombinations() ?? createExamples())
+  const [expandedCombinationId, setExpandedCombinationId] = useState<string | null>(null)
 
   useEffect(() => {
     saveStoredCombinations(combinations)
+  }, [combinations])
+
+  useEffect(() => {
+    if (combinations.length === 0) {
+      setExpandedCombinationId(null)
+      return
+    }
+
+    setExpandedCombinationId((current) => {
+      if (current && combinations.some((combination) => combination.id === current)) {
+        return current
+      }
+
+      return combinations[0].id
+    })
   }, [combinations])
 
   const results = combinations.map((combination) => ({
@@ -139,7 +155,7 @@ function App() {
           <span className="eyebrow">Scritchy</span>
           <h1>刮刮乐收益期望计算器</h1>
           <p className="hero-copy">
-            每个组合都可单独设置成本、卡面区域数量、符号概率，以及“凑满 x 个相同符号就给一次奖金”的规则。奖金按完整组数累计，例如 6 格里同一规则凑出 2 组，就计 2 份奖励。
+            每个组合都可单独设置成本、卡面区域数量、符号概率，以及“凑满 x 个相同符号就给一次奖金”的规则。奖金按完整组数累计，规则金额也可以是负数，用来表示扣钱。
           </p>
         </div>
         <div className="hero-stats">
@@ -186,7 +202,7 @@ function App() {
         <div className="panel-heading">
           <div>
             <h2>组合对比</h2>
-            <p>校验通过后会显示精确计算的期望返奖、净收益和 ROI。</p>
+            <p>校验通过后会显示精确计算的期望奖惩、净收益和 ROI。</p>
           </div>
         </div>
         <div className="comparison-table-wrap">
@@ -196,10 +212,10 @@ function App() {
                 <th>组合</th>
                 <th>成本</th>
                 <th>卡面数量</th>
-                <th>期望返奖</th>
+                <th>期望奖惩</th>
                 <th>期望净收益</th>
                 <th>ROI</th>
-                <th>最高单次返奖</th>
+                <th>最高单次结果</th>
               </tr>
             </thead>
             <tbody>
@@ -208,7 +224,7 @@ function App() {
                   <td>{combination.name}</td>
                   <td>{formatCurrency(combination.cost)}</td>
                   <td>{combination.scratchCount}</td>
-                  <td>{result.valid ? formatCurrency(result.expectedGross) : '待修正'}</td>
+                  <td className={result.expectedGross >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.expectedGross) : '待修正'}</td>
                   <td className={result.expectedNet >= 0 ? 'positive' : 'negative'}>
                     {result.valid ? formatCurrency(result.expectedNet) : '待修正'}
                   </td>
@@ -226,25 +242,50 @@ function App() {
       <section className="cards-grid">
         {results.map(({ combination, result }) => (
           <article key={combination.id} className="combo-card">
-            <div className="card-header">
-              <div>
+            <div className="combo-summary">
+              <div className="summary-main">
                 <span className="card-tag">组合编辑</span>
                 <h2>{combination.name || '未命名组合'}</h2>
+                <p className="summary-copy">
+                  {combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.rules.length} 条规则
+                </p>
+                {!result.valid ? <p className="summary-warning">有 {result.issues.length} 个校验问题待修正</p> : null}
               </div>
-              <div className="card-actions">
-                <button className="text-button" onClick={() => setCombinations((current) => [...current, cloneCombination(combination)])}>
-                  复制
-                </button>
-                <button
-                  className="text-button danger"
-                  onClick={() => setCombinations((current) => (current.length === 1 ? current : current.filter((entry) => entry.id !== combination.id)))}
-                >
-                  删除
-                </button>
+              <div className="summary-side">
+                <div className="summary-metrics">
+                  <article>
+                    <span>成本</span>
+                    <strong>{formatCurrency(combination.cost)}</strong>
+                  </article>
+                  <article>
+                    <span>期望净收益</span>
+                    <strong className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.expectedNet) : '待修正'}</strong>
+                  </article>
+                  <article>
+                    <span>ROI</span>
+                    <strong className={result.roi >= 0 ? 'positive' : 'negative'}>{result.valid ? formatPercent(result.roi) : '待修正'}</strong>
+                  </article>
+                </div>
+                <div className="card-actions compact-actions">
+                  <button className="secondary-button small" onClick={() => setExpandedCombinationId((current) => current === combination.id ? null : combination.id)}>
+                    {expandedCombinationId === combination.id ? '收起编辑' : '展开编辑'}
+                  </button>
+                  <button className="text-button" onClick={() => setCombinations((current) => [...current, cloneCombination(combination)])}>
+                    复制
+                  </button>
+                  <button
+                    className="text-button danger"
+                    onClick={() => setCombinations((current) => (current.length === 1 ? current : current.filter((entry) => entry.id !== combination.id)))}
+                  >
+                    删除
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="field-grid base-grid">
+            {expandedCombinationId === combination.id ? (
+              <div className="combo-editor-body">
+            <div className="field-grid base-grid compact-grid">
               <label>
                 <span>组合名称</span>
                 <input value={combination.name} onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, name: event.target.value }))} />
@@ -263,11 +304,11 @@ function App() {
               <div className="section-header">
                 <div>
                   <h3>可刮符号</h3>
-                  <p>每个区域共用同一套概率表，支持 0.25、25%、1/4 这三种格式。</p>
+                  <p>直接填写 0 到 100 的数字，25 表示 25%。旧格式仍可导入兼容。</p>
                 </div>
                 <button
                   className="secondary-button small"
-                  onClick={() => updateCombination(combination.id, (current) => ({ ...current, symbols: [...current.symbols, createSymbol(`符号${current.symbols.length + 1}`, '0%')] }))}
+                  onClick={() => updateCombination(combination.id, (current) => ({ ...current, symbols: [...current.symbols, createSymbol(`符号${current.symbols.length + 1}`, '0')] }))}
                 >
                   新增符号
                 </button>
@@ -290,7 +331,12 @@ function App() {
                       }
                     />
                     <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
                       value={symbol.probabilityInput}
+                      placeholder="0-100"
                       onChange={(event) =>
                         updateCombination(combination.id, (current) => ({
                           ...current,
@@ -328,7 +374,7 @@ function App() {
               <div className="section-header">
                 <div>
                   <h3>中奖规则</h3>
-                  <p>每条规则表示“该符号每凑满 x 个，就追加 1 次奖励”。x 可以是 1。</p>
+                  <p>每条规则表示“该符号每凑满 x 个，就追加 1 次奖金或扣款”。x 可以是 1。</p>
                 </div>
                 <button
                   className="secondary-button small"
@@ -375,7 +421,6 @@ function App() {
                     />
                     <input
                       type="number"
-                      min="0"
                       step="0.01"
                       value={rule.reward}
                       onChange={(event) =>
@@ -405,7 +450,7 @@ function App() {
               <div className="section-header compact">
                 <div>
                   <h3>计算结果</h3>
-                  <p>当前使用精确枚举算法，奖金按所有规则的完整组数累积后再减成本。</p>
+                  <p>当前使用精确枚举算法，所有规则的完整组数先累计奖惩，再减去组合成本。</p>
                 </div>
                 <span className="chip">状态数 {result.stateCount.toLocaleString()}</span>
               </div>
@@ -414,8 +459,8 @@ function App() {
                 <>
                   <div className="result-grid">
                     <article>
-                      <span>期望返奖</span>
-                      <strong>{formatCurrency(result.expectedGross)}</strong>
+                      <span>期望奖惩</span>
+                      <strong className={result.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrency(result.expectedGross)}</strong>
                     </article>
                     <article>
                       <span>期望净收益</span>
@@ -426,7 +471,7 @@ function App() {
                       <strong className={result.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(result.roi)}</strong>
                     </article>
                     <article>
-                      <span>最高单次返奖</span>
+                      <span>最高单次结果</span>
                       <strong>{formatCurrency(result.maxReward)}</strong>
                     </article>
                   </div>
@@ -444,7 +489,7 @@ function App() {
                       </ul>
                     </div>
                     <div>
-                      <h4>返奖分布</h4>
+                      <h4>结果分布</h4>
                       <ul className="detail-list">
                         {result.payoutDistribution.map((bucket) => (
                           <li key={`${combination.id}-${bucket.reward}`}>
@@ -467,6 +512,8 @@ function App() {
                 </div>
               )}
             </section>
+              </div>
+            ) : null}
           </article>
         ))}
       </section>
