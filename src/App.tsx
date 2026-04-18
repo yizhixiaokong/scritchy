@@ -334,7 +334,7 @@ function App() {
               <div className="section-header">
                 <div>
                   <h3>可刮符号</h3>
-                  <p>直接填写 0 到 100 的数字，25 表示 25%。旧格式仍可导入兼容。</p>
+                  <p>直接填写 0 到 100 的数字，支持小数；例如 25 表示 25%，42.2 表示 42.2%。旧格式仍可导入兼容。</p>
                 </div>
                 <button
                   className="secondary-button small"
@@ -366,7 +366,7 @@ function App() {
                       max="100"
                       step="0.01"
                       value={symbol.probabilityInput}
-                      placeholder="0-100"
+                      placeholder="例如 42.2"
                       onChange={(event) =>
                         updateCombination(combination.id, (current) => ({
                           ...current,
