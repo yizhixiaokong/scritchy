@@ -351,6 +351,10 @@ function App() {
                     <span>ROI</span>
                     <strong className={result.roi >= 0 ? 'positive' : 'negative'}>{result.valid ? formatPercent(result.roi) : '待修正'}</strong>
                   </article>
+                  <article>
+                    <span>单次最高结果</span>
+                    <strong className={result.maxReward >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.maxReward) : '待修正'}</strong>
+                  </article>
                 </div>
                 <div className="card-actions compact-actions">
                   <button className="secondary-button small" onClick={() => setExpandedCombinationId((current) => current === combination.id ? null : combination.id)}>
