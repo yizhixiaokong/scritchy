@@ -239,7 +239,8 @@
 .summary-side,
 .summary-metrics,
 .compact-actions,
-.combo-editor-body {
+.combo-editor-body,
+.tier-list {
   display: grid;
   gap: 14px;
 }
@@ -306,10 +307,26 @@
 
 .field-grid label,
 .editor-row,
-.issues-panel {
+.issues-panel,
+.tier-item {
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(65, 45, 23, 0.1);
   border-radius: 18px;
+}
+
+.tier-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.tier-item label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
 }
 
 .field-grid label {
@@ -339,6 +356,10 @@
 
 .editor-row.four-columns {
   grid-template-columns: 1.3fr 1fr 1fr auto;
+}
+
+.editor-row.dynamic-row {
+  overflow-x: auto;
 }
 
 .editor-head {
@@ -440,7 +461,8 @@ select:focus {
   .card-header,
   .combo-summary,
   .editor-row,
-  .editor-row.four-columns {
+  .editor-row.four-columns,
+  .tier-item {
     grid-template-columns: 1fr;
     display: grid;
   }

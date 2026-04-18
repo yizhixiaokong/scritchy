@@ -2,27 +2,38 @@ import { startTransition, useEffect, useId, useRef, useState } from 'react'
 import './App.css'
 import { calculateCombination, formatCurrency, formatPercent } from './lib/scratcher'
 import { exportCombinations, importCombinations, loadStoredCombinations, saveStoredCombinations } from './lib/storage'
-import type { CombinationConfig, PrizeRule, SymbolConfig } from './types'
+import type { CombinationConfig, MatchTier, SymbolConfig } from './types'
 
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
 }
 
-function createSymbol(name: string, probabilityInput: string): SymbolConfig {
-  return { id: createId('symbol'), name, probabilityInput }
+function createTier(matchCount: number): MatchTier {
+  return { id: createId('tier'), matchCount }
 }
 
-function createRule(symbolId: string, matchCount: number, reward: number): PrizeRule {
-  return { id: createId('rule'), symbolId, matchCount, reward }
+function createSymbol(name: string, probabilityInput: string, tiers: MatchTier[], rewards?: number[]): SymbolConfig {
+  return {
+    id: createId('symbol'),
+    name,
+    probabilityInput,
+    rewards: tiers.map((tier, index) => ({
+      tierId: tier.id,
+      reward: rewards?.[index] ?? 0,
+    })),
+  }
 }
 
 function createExamples(): CombinationConfig[] {
-  const apple = createSymbol('苹果', '38')
-  const star = createSymbol('星星', '34')
-  const bell = createSymbol('铃铛', '28')
-  const coin = createSymbol('金币', '42')
-  const clover = createSymbol('四叶草', '33')
-  const crown = createSymbol('皇冠', '25')
+  const baseTiers = [createTier(1), createTier(2), createTier(3)]
+  const teamTiers = [createTier(2), createTier(3)]
+
+  const apple = createSymbol('苹果', '38', baseTiers, [2, 8, 40])
+  const star = createSymbol('星星', '34', baseTiers, [-1, 12, 55])
+  const bell = createSymbol('铃铛', '28', baseTiers, [0, 16, 60])
+  const coin = createSymbol('金币', '42.2', teamTiers, [6, 18])
+  const clover = createSymbol('四叶草', '32.8', teamTiers, [9, 28])
+  const crown = createSymbol('皇冠', '25', teamTiers, [-4, 66])
 
   return [
     {
@@ -30,62 +41,70 @@ function createExamples(): CombinationConfig[] {
       name: '三格基础卡',
       cost: 8,
       scratchCount: 3,
+      tiers: baseTiers,
       symbols: [apple, star, bell],
-      rules: [
-        createRule(apple.id, 1, 2),
-        createRule(star.id, 2, 12),
-        createRule(bell.id, 3, 60),
-      ],
     },
     {
       id: createId('combo'),
       name: '六格组队卡',
       cost: 20,
       scratchCount: 6,
+      tiers: teamTiers,
       symbols: [coin, clover, crown],
-      rules: [
-        createRule(coin.id, 3, 18),
-        createRule(clover.id, 2, 9),
-        createRule(crown.id, 3, 66),
-      ],
     },
   ]
 }
 
 function createBlankCombination(): CombinationConfig {
-  const apple = createSymbol('苹果', '40')
-  const star = createSymbol('星星', '35')
-  const diamond = createSymbol('钻石', '25')
+  const tiers = [createTier(2), createTier(3)]
+  const apple = createSymbol('苹果', '40', tiers, [10, 25])
+  const star = createSymbol('星星', '35', tiers, [6, 18])
+  const diamond = createSymbol('钻石', '25', tiers, [-3, 40])
 
   return {
     id: createId('combo'),
     name: '新组合',
     cost: 10,
     scratchCount: 4,
+    tiers,
     symbols: [apple, star, diamond],
-    rules: [createRule(apple.id, 2, 10)],
   }
 }
 
 function cloneCombination(combination: CombinationConfig): CombinationConfig {
-  const symbolMap = new Map<string, string>()
+  const tierMap = new Map<string, string>()
+  const tiers = combination.tiers.map((tier) => {
+    const nextId = createId('tier')
+    tierMap.set(tier.id, nextId)
+    return { ...tier, id: nextId }
+  })
+
   const symbols = combination.symbols.map((symbol) => {
-    const nextId = createId('symbol')
-    symbolMap.set(symbol.id, nextId)
-    return { ...symbol, id: nextId }
+    return {
+      ...symbol,
+      id: createId('symbol'),
+      rewards: symbol.rewards.map((rewardEntry) => ({
+        tierId: tierMap.get(rewardEntry.tierId) ?? tiers[0].id,
+        reward: rewardEntry.reward,
+      })),
+    }
   })
 
   return {
     ...combination,
     id: createId('combo'),
     name: `${combination.name} 副本`,
+    tiers,
     symbols,
-    rules: combination.rules.map((rule) => ({
-      ...rule,
-      id: createId('rule'),
-      symbolId: symbolMap.get(rule.symbolId) ?? symbols[0].id,
-    })),
   }
+}
+
+function createDefaultRewardEntries(tiers: MatchTier[]) {
+  return tiers.map((tier) => ({ tierId: tier.id, reward: 0 }))
+}
+
+function buildSymbolRowTemplate(tierCount: number) {
+  return `1.2fr minmax(110px, 0.8fr) repeat(${tierCount}, minmax(110px, 0.8fr)) auto`
 }
 
 function App() {
@@ -261,7 +280,7 @@ function App() {
                 <span className="card-tag">组合编辑</span>
                 <h2>{combination.name || '未命名组合'}</h2>
                 <p className="summary-copy">
-                  {combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.rules.length} 条规则
+                  {combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位
                 </p>
                 {!result.valid ? <p className="summary-warning">有 {result.issues.length} 个校验问题待修正</p> : null}
               </div>
@@ -333,24 +352,117 @@ function App() {
             <section className="editor-section">
               <div className="section-header">
                 <div>
-                  <h3>可刮符号</h3>
-                  <p>直接填写 0 到 100 的数字，支持小数；例如 25 表示 25%，42.2 表示 42.2%。旧格式仍可导入兼容。</p>
+                  <h3>固定中奖档位</h3>
+                  <p>先定义这个组合统一使用哪些“相同图案数量”，例如 2 个相同、3 个相同。</p>
                 </div>
                 <button
                   className="secondary-button small"
-                  onClick={() => updateCombination(combination.id, (current) => ({ ...current, symbols: [...current.symbols, createSymbol(`符号${current.symbols.length + 1}`, '0')] }))}
+                  onClick={() =>
+                    updateCombination(combination.id, (current) => {
+                      const nextTier = createTier(
+                        Math.min(
+                          current.scratchCount,
+                          Math.max(...current.tiers.map((tier) => tier.matchCount), 1) + 1,
+                        ),
+                      )
+
+                      return {
+                        ...current,
+                        tiers: [...current.tiers, nextTier],
+                        symbols: current.symbols.map((symbol) => ({
+                          ...symbol,
+                          rewards: [...symbol.rewards, { tierId: nextTier.id, reward: 0 }],
+                        })),
+                      }
+                    })
+                  }
+                >
+                  新增档位
+                </button>
+              </div>
+              <div className="tier-list">
+                {combination.tiers.map((tier) => (
+                  <div key={tier.id} className="tier-item">
+                    <label>
+                      <span>相同图案数量</span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={tier.matchCount}
+                        onChange={(event) =>
+                          updateCombination(combination.id, (current) => ({
+                            ...current,
+                            tiers: current.tiers.map((entry) =>
+                              entry.id === tier.id ? { ...entry, matchCount: Number(event.target.value) } : entry,
+                            ),
+                          }))
+                        }
+                      />
+                    </label>
+                    <button
+                      className="text-button danger"
+                      onClick={() =>
+                        updateCombination(combination.id, (current) => {
+                          if (current.tiers.length === 1) {
+                            return current
+                          }
+
+                          return {
+                            ...current,
+                            tiers: current.tiers.filter((entry) => entry.id !== tier.id),
+                            symbols: current.symbols.map((symbol) => ({
+                              ...symbol,
+                              rewards: symbol.rewards.filter((rewardEntry) => rewardEntry.tierId !== tier.id),
+                            })),
+                          }
+                        })
+                      }
+                    >
+                      删除档位
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="editor-section">
+              <div className="section-header">
+                <div>
+                  <h3>可刮符号</h3>
+                  <p>直接填写 0 到 100 的数字，支持小数；后面的各列是该符号在每个固定档位下的奖惩金额。</p>
+                </div>
+                <button
+                  className="secondary-button small"
+                  onClick={() =>
+                    updateCombination(combination.id, (current) => ({
+                      ...current,
+                      symbols: [
+                        ...current.symbols,
+                        {
+                          id: createId('symbol'),
+                          name: `符号${current.symbols.length + 1}`,
+                          probabilityInput: '0',
+                          rewards: createDefaultRewardEntries(current.tiers),
+                        },
+                      ],
+                    }))
+                  }
                 >
                   新增符号
                 </button>
               </div>
               <div className="editor-table">
-                <div className="editor-row editor-head">
+                <div className="editor-row editor-head dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combination.tiers.length) }}>
                   <span>名称</span>
                   <span>单格概率</span>
+                  {combination.tiers.map((tier) => (
+                    <span key={tier.id}>{tier.matchCount} 个相同</span>
+                  ))}
                   <span>操作</span>
                 </div>
                 {combination.symbols.map((symbol) => (
-                  <div key={symbol.id} className="editor-row">
+                  <div key={symbol.id} className="editor-row dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combination.tiers.length) }}>
                     <input
                       value={symbol.name}
                       onChange={(event) =>
@@ -374,6 +486,37 @@ function App() {
                         }))
                       }
                     />
+                    {combination.tiers.map((tier) => {
+                      const rewardEntry = symbol.rewards.find((entry) => entry.tierId === tier.id)
+
+                      return (
+                        <input
+                          key={`${symbol.id}-${tier.id}`}
+                          type="number"
+                          step="0.01"
+                          value={rewardEntry?.reward ?? 0}
+                          onChange={(event) =>
+                            updateCombination(combination.id, (current) => ({
+                              ...current,
+                              symbols: current.symbols.map((entry) => {
+                                if (entry.id !== symbol.id) {
+                                  return entry
+                                }
+
+                                return {
+                                  ...entry,
+                                  rewards: entry.rewards.map((reward) =>
+                                    reward.tierId === tier.id
+                                      ? { ...reward, reward: Number(event.target.value) }
+                                      : reward,
+                                  ),
+                                }
+                              }),
+                            }))
+                          }
+                        />
+                      )
+                    })}
                     <button
                       className="text-button danger"
                       onClick={() =>
@@ -383,90 +526,12 @@ function App() {
                           }
 
                           const nextSymbols = current.symbols.filter((entry) => entry.id !== symbol.id)
-                          const nextRules = current.rules.filter((rule) => rule.symbolId !== symbol.id)
 
                           return {
                             ...current,
                             symbols: nextSymbols,
-                            rules: nextRules.length > 0 ? nextRules : [createRule(nextSymbols[0].id, 1, 1)],
                           }
                         })
-                      }
-                    >
-                      删除
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="editor-section">
-              <div className="section-header">
-                <div>
-                  <h3>中奖规则</h3>
-                  <p>每条规则表示“该符号每凑满 x 个，就追加 1 次奖金或扣款”。x 可以是 1。</p>
-                </div>
-                <button
-                  className="secondary-button small"
-                  onClick={() => updateCombination(combination.id, (current) => ({ ...current, rules: [...current.rules, createRule(current.symbols[0].id, 1, 1)] }))}
-                >
-                  新增规则
-                </button>
-              </div>
-              <div className="editor-table rules-table">
-                <div className="editor-row editor-head four-columns">
-                  <span>符号</span>
-                  <span>凑满个数 x</span>
-                  <span>每组奖金</span>
-                  <span>操作</span>
-                </div>
-                {combination.rules.map((rule) => (
-                  <div key={rule.id} className="editor-row four-columns">
-                    <select
-                      value={rule.symbolId}
-                      onChange={(event) =>
-                        updateCombination(combination.id, (current) => ({
-                          ...current,
-                          rules: current.rules.map((entry) => (entry.id === rule.id ? { ...entry, symbolId: event.target.value } : entry)),
-                        }))
-                      }
-                    >
-                      {combination.symbols.map((symbol) => (
-                        <option key={symbol.id} value={symbol.id}>
-                          {symbol.name || '未命名符号'}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={rule.matchCount}
-                      onChange={(event) =>
-                        updateCombination(combination.id, (current) => ({
-                          ...current,
-                          rules: current.rules.map((entry) => (entry.id === rule.id ? { ...entry, matchCount: Number(event.target.value) } : entry)),
-                        }))
-                      }
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={rule.reward}
-                      onChange={(event) =>
-                        updateCombination(combination.id, (current) => ({
-                          ...current,
-                          rules: current.rules.map((entry) => (entry.id === rule.id ? { ...entry, reward: Number(event.target.value) } : entry)),
-                        }))
-                      }
-                    />
-                    <button
-                      className="text-button danger"
-                      onClick={() =>
-                        updateCombination(combination.id, (current) => ({
-                          ...current,
-                          rules: current.rules.length === 1 ? current.rules : current.rules.filter((entry) => entry.id !== rule.id),
-                        }))
                       }
                     >
                       删除
@@ -480,7 +545,7 @@ function App() {
               <div className="section-header compact">
                 <div>
                   <h3>计算结果</h3>
-                  <p>当前使用精确枚举算法，所有规则的完整组数先累计奖惩，再减去组合成本。</p>
+                  <p>当前使用精确枚举算法，按固定档位统计各符号的完整组数，再累计所有档位奖惩并减去组合成本。</p>
                 </div>
                 <span className="chip">状态数 {result.stateCount.toLocaleString()}</span>
               </div>

@@ -2,13 +2,17 @@ export type SymbolConfig = {
   id: string
   name: string
   probabilityInput: string
+  rewards: SymbolReward[]
 }
 
-export type PrizeRule = {
-  id: string
-  symbolId: string
-  matchCount: number
+export type SymbolReward = {
+  tierId: string
   reward: number
+}
+
+export type MatchTier = {
+  id: string
+  matchCount: number
 }
 
 export type CombinationConfig = {
@@ -17,7 +21,7 @@ export type CombinationConfig = {
   cost: number
   scratchCount: number
   symbols: SymbolConfig[]
-  rules: PrizeRule[]
+  tiers: MatchTier[]
 }
 
 export type RuleSummary = {

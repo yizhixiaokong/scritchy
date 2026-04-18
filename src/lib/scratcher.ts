@@ -1,4 +1,4 @@
-import type { CalculationResult, CombinationConfig, PrizeRule } from '../types'
+import type { CalculationResult, CombinationConfig, MatchTier } from '../types'
 
 const EPSILON = 1e-12
 const MAX_STATE_COUNT = 250000
@@ -51,8 +51,8 @@ export function parseProbabilityInput(input: string): number | null {
   return numeric / 100
 }
 
-function buildRuleLabel(rule: PrizeRule, symbolName: string) {
-  return `${symbolName} 每满 ${rule.matchCount} 个 -> ${formatCurrency(rule.reward)}`
+function buildRuleLabel(tier: MatchTier, symbolName: string, reward: number) {
+  return `${symbolName} 每满 ${tier.matchCount} 个 -> ${formatCurrency(reward)}`
 }
 
 function countStates(scratchCount: number, symbolCount: number) {
@@ -127,20 +127,39 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
     issues.push(`符号概率总和必须等于 1，当前为 ${probabilitySum.toFixed(6)}。`)
   }
 
-  if (config.rules.length === 0) {
-    issues.push('至少需要 1 条中奖规则。')
+  if (config.tiers.length === 0) {
+    issues.push('至少需要 1 个固定中奖档位。')
   }
 
-  const symbolIdSet = new Set(config.symbols.map((symbol) => symbol.id))
-  config.rules.forEach((rule, index) => {
-    if (!symbolIdSet.has(rule.symbolId)) {
-      issues.push(`第 ${index + 1} 条规则关联的符号不存在。`)
+  const tierCounts = new Set<number>()
+  config.tiers.forEach((tier, index) => {
+    if (!Number.isInteger(tier.matchCount) || tier.matchCount < 1 || tier.matchCount > config.scratchCount) {
+      issues.push(`第 ${index + 1} 个档位的相同图案数量必须在 1 到 ${config.scratchCount} 之间。`)
     }
-    if (!Number.isInteger(rule.matchCount) || rule.matchCount < 1 || rule.matchCount > config.scratchCount) {
-      issues.push(`第 ${index + 1} 条规则的凑满个数必须在 1 到 ${config.scratchCount} 之间。`)
+    if (tierCounts.has(tier.matchCount)) {
+      issues.push('固定中奖档位不能重复。')
     }
-    if (!Number.isFinite(rule.reward)) {
-      issues.push(`第 ${index + 1} 条规则的奖励必须是有效数字。`)
+    tierCounts.add(tier.matchCount)
+  })
+
+  const tierIdSet = new Set(config.tiers.map((tier) => tier.id))
+  config.symbols.forEach((symbol, symbolIndex) => {
+    const rewardTierSet = new Set<string>()
+    symbol.rewards.forEach((rewardEntry) => {
+      if (!tierIdSet.has(rewardEntry.tierId)) {
+        issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”存在无效的档位奖励。`)
+      }
+      if (!Number.isFinite(rewardEntry.reward)) {
+        issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”的档位奖励必须是有效数字。`)
+      }
+      if (rewardTierSet.has(rewardEntry.tierId)) {
+        issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”的档位奖励重复。`)
+      }
+      rewardTierSet.add(rewardEntry.tierId)
+    })
+
+    if (rewardTierSet.size !== config.tiers.length) {
+      issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”需要为每个固定档位填写奖惩金额。`)
     }
   })
 
@@ -150,14 +169,18 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
   }
 
   const symbolIndexMap = new Map(config.symbols.map((symbol, index) => [symbol.id, index]))
-  const defaultSummaries = config.rules.map((rule) => {
-    const symbolIndex = symbolIndexMap.get(rule.symbolId) ?? 0
-    return {
-      ruleId: rule.id,
-      label: buildRuleLabel(rule, names[symbolIndex] || '未知符号'),
+  const tierMap = new Map(config.tiers.map((tier) => [tier.id, tier]))
+  const defaultSummaries = config.symbols.flatMap((symbol) =>
+    symbol.rewards.map((rewardEntry) => ({
+      ruleId: `${symbol.id}:${rewardEntry.tierId}`,
+      label: buildRuleLabel(
+        tierMap.get(rewardEntry.tierId) ?? config.tiers[0],
+        names[symbolIndexMap.get(symbol.id) ?? 0] || '未知符号',
+        rewardEntry.reward,
+      ),
       expectedContribution: 0,
-    }
-  })
+    })),
+  )
 
   if (issues.length > 0) {
     return {
@@ -183,21 +206,29 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
   const evaluateState = (probability: number) => {
     let totalReward = 0
 
-    for (const rule of config.rules) {
-      const symbolIndex = symbolIndexMap.get(rule.symbolId)
+    for (const symbol of config.symbols) {
+      const symbolIndex = symbolIndexMap.get(symbol.id)
       if (symbolIndex === undefined) {
         continue
       }
 
-      const completeSets = Math.floor(counts[symbolIndex] / rule.matchCount)
-      const contribution = completeSets * rule.reward
-      totalReward += contribution
+      for (const rewardEntry of symbol.rewards) {
+        const tier = tierMap.get(rewardEntry.tierId)
+        if (!tier) {
+          continue
+        }
 
-      if (contribution !== 0) {
-        ruleContributionMap.set(
-          rule.id,
-          (ruleContributionMap.get(rule.id) ?? 0) + contribution * probability,
-        )
+        const completeSets = Math.floor(counts[symbolIndex] / tier.matchCount)
+        const contribution = completeSets * rewardEntry.reward
+        totalReward += contribution
+
+        if (contribution !== 0) {
+          const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
+          ruleContributionMap.set(
+            ruleKey,
+            (ruleContributionMap.get(ruleKey) ?? 0) + contribution * probability,
+          )
+        }
       }
     }
 
@@ -238,13 +269,17 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
     expectedNet,
     roi: config.cost === 0 ? 0 : expectedNet / config.cost,
     maxReward,
-    ruleSummaries: config.rules.map((rule) => {
-      const symbolIndex = symbolIndexMap.get(rule.symbolId) ?? 0
-      return {
-        ruleId: rule.id,
-        label: buildRuleLabel(rule, names[symbolIndex] || '未知符号'),
-        expectedContribution: ruleContributionMap.get(rule.id) ?? 0,
-      }
+    ruleSummaries: config.symbols.flatMap((symbol) => {
+      const symbolIndex = symbolIndexMap.get(symbol.id) ?? 0
+      return symbol.rewards.map((rewardEntry) => {
+        const tier = tierMap.get(rewardEntry.tierId) ?? config.tiers[0]
+        const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
+        return {
+          ruleId: ruleKey,
+          label: buildRuleLabel(tier, names[symbolIndex] || '未知符号', rewardEntry.reward),
+          expectedContribution: ruleContributionMap.get(ruleKey) ?? 0,
+        }
+      })
     }),
     payoutDistribution: [...payoutMap.entries()]
       .sort((left, right) => right[0] - left[0])
