@@ -24,6 +24,13 @@
   gap: 12px;
 }
 
+.restart-control-card {
+  grid-template-rows: auto 1fr auto;
+  background:
+    linear-gradient(160deg, rgba(250, 241, 228, 0.98), rgba(239, 227, 209, 0.95)),
+    radial-gradient(circle at top right, rgba(199, 91, 18, 0.16), transparent 58%);
+}
+
 .global-control-card span,
 .summary-level-strip span {
   color: var(--muted);
@@ -37,6 +44,23 @@
 .global-control-card small,
 .summary-level-strip small {
   color: var(--muted);
+}
+
+.restart-control-body {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+}
+
+.restart-control-body strong {
+  font-size: 1.45rem;
+  color: var(--brand-deep);
+}
+
+.restart-control-body p {
+  margin: 0;
+  color: rgba(65, 45, 23, 0.74);
+  line-height: 1.6;
 }
 
 .stepper-row {
@@ -327,6 +351,29 @@
 
 .secondary-button.small {
   padding: 9px 12px;
+}
+
+.restart-button {
+  min-height: 58px;
+  width: 100%;
+  padding: 14px 20px;
+  border: 1px solid rgba(163, 54, 41, 0.18);
+  border-radius: 18px;
+  background: linear-gradient(135deg, #cf6c24 0%, #ba4e22 100%);
+  color: #fff7f2;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 16px 28px rgba(186, 78, 34, 0.24);
+}
+
+.restart-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 20px 30px rgba(186, 78, 34, 0.3);
+}
+
+.restart-button:active {
+  transform: translateY(0);
 }
 
 .text-button {
@@ -935,6 +982,10 @@ select:focus {
   .result-grid,
   .details-grid {
     grid-template-columns: 1fr;
+  }
+
+  .restart-control-card {
+    grid-template-rows: auto auto auto;
   }
 }
 

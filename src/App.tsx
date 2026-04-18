@@ -874,12 +874,17 @@ function App() {
               +5%
             </button>
           </div>
-          <div className="level-actions">
-            <button className="secondary-button small" onClick={resetRunProgress}>
-              重开
-            </button>
-          </div>
           <small>倍率只放大奖惩，不影响成本。例如 45 表示所有奖惩额外增加 45%。</small>
+        </article>
+        <article className="global-control-card restart-control-card">
+          <span>本轮进度</span>
+          <div className="restart-control-body">
+            <strong>快速重开</strong>
+            <p>把全局运气等级和所有组合卡面等级一键归零，但保留等级上限与现有配置。</p>
+          </div>
+          <button className="restart-button" onClick={resetRunProgress}>
+            重开
+          </button>
         </article>
       </section>
 
