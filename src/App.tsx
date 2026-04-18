@@ -340,7 +340,7 @@ function App() {
       <section className="hero-panel">
         <div>
           <span className="eyebrow">Scritchy</span>
-          <h1>刮刮乐收益期望计算器</h1>
+          <h1>刮刮乐模拟器收益期望计算器</h1>
           <p className="hero-copy">
             顶部控制全局运气等级和倍率；每个组合单独维护卡面等级。收益显示统一按当前全局运气等级、组合卡面等级和全局倍率计算，其中倍率只影响奖惩，不影响成本。
           </p>
