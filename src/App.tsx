@@ -218,6 +218,7 @@ type CombinationDraftCache = {
 
 const COMBINATION_DRAFT_CACHE_KEY = 'scritchy:combination-draft-cache'
 const COMBINATION_DRAFT_CACHE_TTL = 1000 * 60 * 10
+const MIN_VISIBLE_DISTRIBUTION_PROBABILITY = 0.0001
 
 function copyCombinationForEditing(combination: CombinationConfig): CombinationConfig {
   return {
@@ -1301,6 +1302,10 @@ function App() {
                     luckLevel: settings.luckLevel,
                     rewardMultiplierPercent: settings.rewardMultiplierPercent,
                   })
+                  const visiblePayoutDistribution = draftResult.payoutDistribution.filter(
+                    (bucket) => bucket.probability >= MIN_VISIBLE_DISTRIBUTION_PROBABILITY,
+                  )
+                  const hiddenDistributionCount = draftResult.payoutDistribution.length - visiblePayoutDistribution.length
 
                   return draftResult.valid ? (
                     <>
@@ -1337,8 +1342,11 @@ function App() {
                         </div>
                         <div>
                           <h4>结果分布</h4>
+                          {hiddenDistributionCount > 0 ? (
+                            <p>已隐藏 {hiddenDistributionCount} 条低于 0.01% 的小概率结果。</p>
+                          ) : null}
                           <ul className="detail-list">
-                            {draftResult.payoutDistribution.map((bucket) => (
+                            {visiblePayoutDistribution.map((bucket) => (
                               <li key={`${combinationModal.draft.id}-${bucket.reward}`}>
                                 <span>{formatCurrency(bucket.reward)}</span>
                                 <strong>{formatPercent(bucket.probability)}</strong>

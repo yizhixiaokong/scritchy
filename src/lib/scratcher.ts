@@ -65,6 +65,32 @@ function countStates(scratchCount: number, symbolCount: number) {
   return Math.round(result)
 }
 
+function countStatesWithSymbolCap(scratchCount: number, symbolCount: number, maxPerSymbol: number) {
+  const ways = new Array(scratchCount + 1).fill(0)
+  ways[0] = 1
+
+  for (let symbolIndex = 0; symbolIndex < symbolCount; symbolIndex += 1) {
+    const nextWays = new Array(scratchCount + 1).fill(0)
+
+    for (let used = 0; used <= scratchCount; used += 1) {
+      if (ways[used] === 0) {
+        continue
+      }
+
+      const maxCountForSymbol = Math.min(maxPerSymbol, scratchCount - used)
+      for (let count = 0; count <= maxCountForSymbol; count += 1) {
+        nextWays[used + count] += ways[used]
+      }
+    }
+
+    for (let used = 0; used <= scratchCount; used += 1) {
+      ways[used] = nextWays[used]
+    }
+  }
+
+  return ways[scratchCount]
+}
+
 function binomialCoefficient(total: number, choose: number) {
   if (choose < 0 || choose > total) {
     return 0
@@ -89,6 +115,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   const names = config.symbols.map((symbol) => symbol.name.trim())
   const lowerNames = new Set<string>()
   const globalRewardScale = 1 + options.rewardMultiplierPercent / 100
+  const maxSymbolCount = Math.max(...config.tiers.map((tier) => tier.matchCount), 0)
 
   if (!config.name.trim()) {
     issues.push('组合名称不能为空。')
@@ -172,7 +199,13 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
     }
   })
 
-  const stateCount = countStates(config.scratchCount, config.symbols.length)
+  if (config.tiers.length > 0 && config.scratchCount > config.symbols.length * maxSymbolCount) {
+    issues.push(`当前隐藏规则下，每个符号最多出现 ${maxSymbolCount} 次，现有符号数量不足以填满 ${config.scratchCount} 张卡面。`)
+  }
+
+  const stateCount = config.tiers.length > 0
+    ? countStatesWithSymbolCap(config.scratchCount, config.symbols.length, maxSymbolCount)
+    : countStates(config.scratchCount, config.symbols.length)
   if (stateCount > MAX_STATE_COUNT) {
     issues.push(`当前组合需要精确遍历 ${stateCount.toLocaleString()} 种计数状态，已超出第一版计算上限。请减少卡面数量或符号数量。`)
   }
@@ -212,7 +245,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   let expectedGross = 0
   let maxReward = Number.NEGATIVE_INFINITY
 
-  const evaluateState = (probability: number) => {
+  const calculateStateReward = () => {
     let totalReward = 0
 
     for (const symbol of config.symbols) {
@@ -232,37 +265,71 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
         const contribution = completeSets * scaledReward
         totalReward += contribution
 
-        if (contribution !== 0) {
-          const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
-          ruleContributionMap.set(
-            ruleKey,
-            (ruleContributionMap.get(ruleKey) ?? 0) + contribution * probability,
-          )
+        if (contribution === 0) {
+          continue
         }
+
+        const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
+        ruleContributionMap.set(ruleKey, ruleContributionMap.get(ruleKey) ?? 0)
+      }
+    }
+
+    return totalReward
+  }
+
+  const evaluateState = (probability: number, totalReward: number) => {
+    for (const symbol of config.symbols) {
+      const symbolIndex = symbolIndexMap.get(symbol.id)
+      if (symbolIndex === undefined) {
+        continue
+      }
+
+      for (const rewardEntry of symbol.rewards) {
+        const tier = tierMap.get(rewardEntry.tierId)
+        if (!tier) {
+          continue
+        }
+
+        const completeSets = Math.floor(counts[symbolIndex] / tier.matchCount)
+        const scaledReward = applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
+        const contribution = completeSets * scaledReward
+
+        if (contribution === 0) {
+          continue
+        }
+
+        const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
+        ruleContributionMap.set(
+          ruleKey,
+          (ruleContributionMap.get(ruleKey) ?? 0) + contribution * probability,
+        )
       }
     }
 
     expectedGross += totalReward * probability
-    maxReward = Math.max(maxReward, totalReward)
     payoutMap.set(totalReward, (payoutMap.get(totalReward) ?? 0) + probability)
   }
 
   const visit = (symbolIndex: number, remaining: number, probability: number) => {
     if (symbolIndex === config.symbols.length - 1) {
+      if (remaining > maxSymbolCount) {
+        return
+      }
+
       counts[symbolIndex] = remaining
+      const totalReward = calculateStateReward()
+      maxReward = Math.max(maxReward, totalReward)
       const leafProbability = probability * probabilityValues[symbolIndex] ** remaining
       if (leafProbability > EPSILON) {
-        evaluateState(leafProbability)
+        evaluateState(leafProbability, totalReward)
       }
       return
     }
 
-    for (let count = 0; count <= remaining; count += 1) {
+    const maxCountForSymbol = Math.min(maxSymbolCount, remaining)
+    for (let count = 0; count <= maxCountForSymbol; count += 1) {
       counts[symbolIndex] = count
       const branchProbability = probability * binomialCoefficient(remaining, count) * probabilityValues[symbolIndex] ** count
-      if (branchProbability <= EPSILON) {
-        continue
-      }
       visit(symbolIndex + 1, remaining - count, branchProbability)
     }
   }
