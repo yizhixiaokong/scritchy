@@ -180,18 +180,56 @@ function App() {
   const fileInputId = useId()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [notice, setNotice] = useState('')
-  const [combinations, setCombinations] = useState<CombinationConfig[]>(() => loadStoredCombinations() ?? createExamples())
-  const [settings, setSettings] = useState<AppSettings>(() => loadStoredSettings())
+  const [combinations, setCombinations] = useState<CombinationConfig[]>(createExamples())
+  const [settings, setSettings] = useState<AppSettings>({
+    luckLevel: DEFAULT_LUCK_LEVEL,
+    rewardMultiplierPercent: 0,
+  })
   const [expandedCombinationId, setExpandedCombinationId] = useState<string | null>(null)
   const [editingLuckLevel, setEditingLuckLevel] = useState<number>(DEFAULT_LUCK_LEVEL)
+  const [hasHydrated, setHasHydrated] = useState(false)
 
   useEffect(() => {
-    saveStoredCombinations(combinations)
-  }, [combinations])
+    let disposed = false
+
+    const hydrate = async () => {
+      const [storedCombinations, storedSettings] = await Promise.all([
+        loadStoredCombinations(),
+        loadStoredSettings(),
+      ])
+
+      if (disposed) {
+        return
+      }
+
+      setCombinations(storedCombinations ?? createExamples())
+      setSettings(storedSettings)
+      setEditingLuckLevel(storedSettings.luckLevel)
+      setHasHydrated(true)
+    }
+
+    void hydrate()
+
+    return () => {
+      disposed = true
+    }
+  }, [])
 
   useEffect(() => {
-    saveStoredSettings(settings)
-  }, [settings])
+    if (!hasHydrated) {
+      return
+    }
+
+    void saveStoredCombinations(combinations)
+  }, [combinations, hasHydrated])
+
+  useEffect(() => {
+    if (!hasHydrated) {
+      return
+    }
+
+    void saveStoredSettings(settings)
+  }, [settings, hasHydrated])
 
   useEffect(() => {
     if (combinations.length === 0) {

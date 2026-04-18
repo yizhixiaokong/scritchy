@@ -8,6 +8,9 @@ import type { AppSettings, CombinationConfig, LuckProbabilityMap, MatchTier, Sym
 
 const STORAGE_KEY = 'scritchy-combinations'
 const SETTINGS_STORAGE_KEY = 'scritchy-settings'
+const DATABASE_NAME = 'scritchy-db'
+const DATABASE_VERSION = 1
+const APP_STORE = 'app-state'
 
 type LegacyPrizeRule = {
   id: string
@@ -101,12 +104,69 @@ function normalizeCombination(combination: LegacyCombinationConfig): Combination
   }
 }
 
-export function loadStoredCombinations(): CombinationConfig[] | null {
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = window.indexedDB.open(DATABASE_NAME, DATABASE_VERSION)
+
+    request.onupgradeneeded = () => {
+      const database = request.result
+      if (!database.objectStoreNames.contains(APP_STORE)) {
+        database.createObjectStore(APP_STORE)
+      }
+    }
+
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error('打开 IndexedDB 失败。'))
+  })
+}
+
+function readFromStore<T>(key: string): Promise<T | null> {
+  return openDatabase().then(
+    (database) =>
+      new Promise<T | null>((resolve, reject) => {
+        const transaction = database.transaction(APP_STORE, 'readonly')
+        const store = transaction.objectStore(APP_STORE)
+        const request = store.get(key)
+
+        request.onsuccess = () => {
+          resolve((request.result as T | undefined) ?? null)
+          database.close()
+        }
+        request.onerror = () => {
+          reject(request.error ?? new Error('读取 IndexedDB 失败。'))
+          database.close()
+        }
+      }),
+  )
+}
+
+function writeToStore<T>(key: string, value: T): Promise<void> {
+  return openDatabase().then(
+    (database) =>
+      new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(APP_STORE, 'readwrite')
+        const store = transaction.objectStore(APP_STORE)
+        store.put(value, key)
+
+        transaction.oncomplete = () => {
+          resolve()
+          database.close()
+        }
+        transaction.onerror = () => {
+          reject(transaction.error ?? new Error('写入 IndexedDB 失败。'))
+          database.close()
+        }
+      }),
+  )
+}
+
+function loadLegacyCombinations(): CombinationConfig[] | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) {
       return null
     }
+
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed)
       ? parsed.map((combination) => normalizeCombination(combination as LegacyCombinationConfig))
@@ -116,11 +176,7 @@ export function loadStoredCombinations(): CombinationConfig[] | null {
   }
 }
 
-export function saveStoredCombinations(combinations: CombinationConfig[]) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(combinations))
-}
-
-export function loadStoredSettings(): AppSettings {
+function loadLegacySettings(): AppSettings {
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
     if (!raw) {
@@ -150,8 +206,47 @@ export function loadStoredSettings(): AppSettings {
   }
 }
 
+export async function loadStoredCombinations(): Promise<CombinationConfig[] | null> {
+  const stored = await readFromStore<CombinationConfig[]>(STORAGE_KEY)
+  if (stored) {
+    return stored.map((combination) => normalizeCombination(combination as LegacyCombinationConfig))
+  }
+
+  const legacy = loadLegacyCombinations()
+  if (legacy) {
+    await writeToStore(STORAGE_KEY, legacy)
+    return legacy
+  }
+
+  return null
+}
+
+export function saveStoredCombinations(combinations: CombinationConfig[]) {
+  return writeToStore(STORAGE_KEY, combinations)
+}
+
+export async function loadStoredSettings(): Promise<AppSettings> {
+  const stored = await readFromStore<AppSettings>(SETTINGS_STORAGE_KEY)
+  if (stored) {
+    return {
+      luckLevel:
+        typeof stored.luckLevel === 'number' && LUCK_LEVELS.includes(stored.luckLevel as (typeof LUCK_LEVELS)[number])
+          ? stored.luckLevel
+          : DEFAULT_LUCK_LEVEL,
+      rewardMultiplierPercent:
+        typeof stored.rewardMultiplierPercent === 'number'
+          ? stored.rewardMultiplierPercent
+          : DEFAULT_GLOBAL_MULTIPLIER,
+    }
+  }
+
+  const legacy = loadLegacySettings()
+  await writeToStore(SETTINGS_STORAGE_KEY, legacy)
+  return legacy
+}
+
 export function saveStoredSettings(settings: AppSettings) {
-  window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+  return writeToStore(SETTINGS_STORAGE_KEY, settings)
 }
 
 export function exportCombinations(combinations: CombinationConfig[]) {
