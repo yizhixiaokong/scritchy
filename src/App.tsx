@@ -737,7 +737,7 @@ function App() {
   return (
     <main className="app-shell">
       <section className="hero-panel">
-        <div>
+        <div className="hero-intro">
           <span className="eyebrow">Scritchy</span>
           <h1>刮刮乐模拟器收益期望计算器</h1>
           <p className="hero-copy">
