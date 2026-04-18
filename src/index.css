@@ -1,16 +1,17 @@
 :root {
-  --paper: #f6ebd7;
-  --paper-strong: #fffaf1;
-  --ink: #271d15;
-  --muted: #695747;
-  --line: rgba(72, 48, 21, 0.16);
-  --brand: #c75b12;
-  --brand-deep: #8e3904;
-  --brand-soft: rgba(199, 91, 18, 0.12);
-  --good: #24613b;
-  --bad: #a33629;
-  --shadow: 0 18px 48px rgba(95, 54, 15, 0.12);
-  --display: 'Bahnschrift', 'Trebuchet MS', 'Segoe UI', sans-serif;
+  --paper: #fff1c8;
+  --paper-strong: #fff9ea;
+  --ink: #34160c;
+  --muted: #7b5337;
+  --line: rgba(118, 59, 14, 0.18);
+  --brand: #d84315;
+  --brand-deep: #981b0b;
+  --brand-soft: rgba(216, 67, 21, 0.12);
+  --foil: #f8c94f;
+  --good: #177245;
+  --bad: #b3261e;
+  --shadow: 0 22px 56px rgba(100, 31, 8, 0.18);
+  --display: 'Arial Black', 'Bahnschrift', 'Trebuchet MS', 'Segoe UI', sans-serif;
   --body: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --mono: 'Cascadia Code', Consolas, monospace;
   font-family: var(--body);
@@ -20,8 +21,10 @@
   -moz-osx-font-smoothing: grayscale;
   color: var(--ink);
   background:
-    radial-gradient(circle at top left, rgba(255, 245, 216, 0.92), transparent 28%),
-    linear-gradient(180deg, #fbf1dd 0%, #f0ddb8 52%, #e8cea1 100%);
+    radial-gradient(circle at 12% 14%, rgba(255, 233, 157, 0.95), transparent 18%),
+    radial-gradient(circle at 88% 10%, rgba(255, 190, 92, 0.65), transparent 16%),
+    radial-gradient(circle at 82% 72%, rgba(255, 239, 195, 0.56), transparent 20%),
+    linear-gradient(145deg, #b61710 0%, #d33c1f 26%, #f06d1d 58%, #ffd36a 100%);
 }
 
 * {
@@ -36,6 +39,11 @@ body,
 
 body {
   margin: 0;
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.2) 0 1px, transparent 1px),
+    radial-gradient(circle, rgba(255, 229, 149, 0.35) 0 1px, transparent 1px);
+  background-size: 26px 26px, 34px 34px;
+  background-position: 0 0, 13px 11px;
 }
 
 button,

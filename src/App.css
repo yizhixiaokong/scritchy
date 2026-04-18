@@ -12,7 +12,9 @@
 }
 
 .global-control-card {
-  background: rgba(255, 250, 241, 0.88);
+  background:
+    linear-gradient(135deg, rgba(255, 248, 223, 0.96), rgba(255, 236, 184, 0.9)),
+    linear-gradient(90deg, rgba(248, 201, 79, 0.16), transparent 44%);
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
   border-radius: 24px;
@@ -55,7 +57,9 @@
 .combo-card,
 .toolbar,
 .notice-banner {
-  background: rgba(255, 250, 241, 0.88);
+  background:
+    linear-gradient(180deg, rgba(255, 249, 233, 0.96), rgba(255, 238, 194, 0.92)),
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0 14px, rgba(255, 255, 255, 0.08) 14px 28px);
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
   backdrop-filter: blur(8px);
@@ -69,6 +73,17 @@
   border-radius: 28px;
   position: relative;
   overflow: hidden;
+}
+
+.hero-panel::before,
+.comparison-panel::before,
+.combo-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 12px;
+  background: linear-gradient(180deg, #ffef9d 0%, var(--foil) 100%);
+  box-shadow: inset -2px 0 0 rgba(152, 27, 11, 0.12);
 }
 
 .hero-panel::after {
@@ -88,7 +103,7 @@
   gap: 8px;
   padding: 6px 10px;
   border-radius: 999px;
-  background: var(--brand-soft);
+  background: linear-gradient(135deg, rgba(255, 242, 186, 0.9), rgba(248, 201, 79, 0.68));
   color: var(--brand-deep);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -112,6 +127,7 @@
   line-height: 0.96;
   margin-top: 14px;
   max-width: 10ch;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.55);
 }
 
 .hero-copy,
@@ -134,8 +150,8 @@
 
 .hero-stats article,
 .result-grid article {
-  background: var(--paper-strong);
-  border: 1px solid rgba(65, 45, 23, 0.12);
+  background: linear-gradient(180deg, rgba(255, 253, 245, 0.94), rgba(255, 243, 208, 0.92));
+  border: 1px solid rgba(118, 59, 14, 0.14);
   border-radius: 20px;
   padding: 18px 20px;
 }
@@ -199,15 +215,15 @@
 }
 
 .primary-button {
-  background: linear-gradient(135deg, #d8721b 0%, #b5490b 100%);
+  background: linear-gradient(135deg, #ffcf4d 0%, #ff9b2f 42%, #d84315 100%);
   color: #fff8f0;
-  box-shadow: 0 12px 24px rgba(181, 73, 11, 0.22);
+  box-shadow: 0 12px 24px rgba(152, 27, 11, 0.26);
 }
 
 .secondary-button {
-  background: rgba(255, 255, 255, 0.78);
+  background: linear-gradient(180deg, rgba(255, 253, 248, 0.92), rgba(255, 239, 206, 0.88));
   color: var(--ink);
-  border: 1px solid rgba(65, 45, 23, 0.12);
+  border: 1px solid rgba(118, 59, 14, 0.16);
 }
 
 .secondary-button.small {
@@ -240,6 +256,8 @@
 .combo-card {
   border-radius: 26px;
   padding: 24px;
+  position: relative;
+  overflow: hidden;
 }
 
 .panel-heading,
@@ -360,8 +378,8 @@
   gap: 16px;
   padding: 12px 14px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(65, 45, 23, 0.12);
+  background: linear-gradient(180deg, rgba(255, 249, 228, 0.96), rgba(255, 233, 184, 0.88));
+  border: 1px solid rgba(118, 59, 14, 0.14);
 }
 
 .small-stepper {
@@ -369,8 +387,8 @@
 }
 
 .summary-metrics article {
-  background: var(--paper-strong);
-  border: 1px solid rgba(65, 45, 23, 0.12);
+  background: linear-gradient(180deg, rgba(255, 252, 242, 0.94), rgba(255, 242, 207, 0.9));
+  border: 1px solid rgba(118, 59, 14, 0.14);
   border-radius: 18px;
   padding: 12px 14px;
 }
@@ -396,9 +414,10 @@
 }
 
 .secondary-button.is-active {
-  background: rgba(199, 91, 18, 0.14);
-  border-color: rgba(199, 91, 18, 0.35);
+  background: linear-gradient(135deg, rgba(255, 223, 118, 0.95), rgba(255, 170, 70, 0.88));
+  border-color: rgba(199, 91, 18, 0.42);
   color: var(--brand-deep);
+  box-shadow: 0 10px 20px rgba(199, 91, 18, 0.16);
 }
 
 .subtle-header {
@@ -430,8 +449,8 @@
 .editor-row,
 .issues-panel,
 .tier-item {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(65, 45, 23, 0.1);
+  background: linear-gradient(180deg, rgba(255, 252, 242, 0.9), rgba(255, 243, 211, 0.82));
+  border: 1px solid rgba(118, 59, 14, 0.11);
   border-radius: 18px;
 }
 
@@ -496,8 +515,8 @@ select {
   min-width: 0;
   padding: 11px 12px;
   border-radius: 14px;
-  border: 1px solid rgba(65, 45, 23, 0.18);
-  background: #fffdf8;
+  border: 1px solid rgba(118, 59, 14, 0.18);
+  background: rgba(255, 253, 247, 0.96);
   color: var(--ink);
 }
 
@@ -531,8 +550,8 @@ select:focus {
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(65, 45, 23, 0.1);
+  background: linear-gradient(180deg, rgba(255, 252, 242, 0.9), rgba(255, 243, 211, 0.82));
+  border: 1px solid rgba(118, 59, 14, 0.11);
   border-radius: 16px;
 }
 
@@ -540,7 +559,7 @@ select:focus {
   margin-top: 16px;
   padding: 18px;
   border-color: rgba(163, 54, 41, 0.22);
-  background: rgba(255, 244, 243, 0.92);
+  background: linear-gradient(180deg, rgba(255, 244, 243, 0.96), rgba(255, 229, 220, 0.92));
 }
 
 .positive {
