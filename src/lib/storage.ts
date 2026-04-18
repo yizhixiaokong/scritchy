@@ -2,7 +2,8 @@ import {
   DEFAULT_CARD_LEVEL,
   DEFAULT_GLOBAL_MULTIPLIER,
   DEFAULT_LUCK_LEVEL,
-  LUCK_LEVELS,
+  DEFAULT_LUCK_LEVELS,
+  normalizeLuckLevels,
 } from './gameConfig'
 import type { AppSettings, CombinationConfig, LuckProbabilityMap, MatchTier, SymbolReward } from '../types'
 
@@ -43,7 +44,7 @@ function createId(prefix: string) {
 }
 
 function createDefaultProbabilityMap(probabilityInput = '0') {
-  return Object.fromEntries(LUCK_LEVELS.map((level) => [String(level), probabilityInput]))
+  return Object.fromEntries(DEFAULT_LUCK_LEVELS.map((level) => [String(level), probabilityInput]))
 }
 
 function normalizeProbabilityMap(symbol: LegacySymbolConfig) {
@@ -177,22 +178,29 @@ function loadLegacyCombinations(): CombinationConfig[] | null {
 }
 
 function loadLegacySettings(): AppSettings {
+  const fallbackLuckLevels = [...DEFAULT_LUCK_LEVELS]
+
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
     if (!raw) {
       return {
         luckLevel: DEFAULT_LUCK_LEVEL,
+        luckLevels: fallbackLuckLevels,
         rewardMultiplierPercent: DEFAULT_GLOBAL_MULTIPLIER,
       }
     }
 
     const parsed = JSON.parse(raw) as Partial<AppSettings>
+    const luckLevels = normalizeLuckLevels(parsed.luckLevels)
 
     return {
       luckLevel:
-        typeof parsed.luckLevel === 'number' && LUCK_LEVELS.includes(parsed.luckLevel as (typeof LUCK_LEVELS)[number])
+        typeof parsed.luckLevel === 'number' && luckLevels.includes(parsed.luckLevel)
           ? parsed.luckLevel
-          : DEFAULT_LUCK_LEVEL,
+          : luckLevels.includes(DEFAULT_LUCK_LEVEL)
+            ? DEFAULT_LUCK_LEVEL
+            : luckLevels[0],
+      luckLevels,
       rewardMultiplierPercent:
         typeof parsed.rewardMultiplierPercent === 'number'
           ? parsed.rewardMultiplierPercent
@@ -201,6 +209,7 @@ function loadLegacySettings(): AppSettings {
   } catch {
     return {
       luckLevel: DEFAULT_LUCK_LEVEL,
+      luckLevels: fallbackLuckLevels,
       rewardMultiplierPercent: DEFAULT_GLOBAL_MULTIPLIER,
     }
   }
@@ -228,11 +237,16 @@ export function saveStoredCombinations(combinations: CombinationConfig[]) {
 export async function loadStoredSettings(): Promise<AppSettings> {
   const stored = await readFromStore<AppSettings>(SETTINGS_STORAGE_KEY)
   if (stored) {
+    const luckLevels = normalizeLuckLevels(stored.luckLevels)
+
     return {
       luckLevel:
-        typeof stored.luckLevel === 'number' && LUCK_LEVELS.includes(stored.luckLevel as (typeof LUCK_LEVELS)[number])
+        typeof stored.luckLevel === 'number' && luckLevels.includes(stored.luckLevel)
           ? stored.luckLevel
-          : DEFAULT_LUCK_LEVEL,
+          : luckLevels.includes(DEFAULT_LUCK_LEVEL)
+            ? DEFAULT_LUCK_LEVEL
+            : luckLevels[0],
+      luckLevels,
       rewardMultiplierPercent:
         typeof stored.rewardMultiplierPercent === 'number'
           ? stored.rewardMultiplierPercent

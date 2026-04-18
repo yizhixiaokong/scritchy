@@ -4,8 +4,8 @@ import {
   CARD_LEVEL_BONUS_PERCENT,
   DEFAULT_CARD_LEVEL,
   DEFAULT_LUCK_LEVEL,
-  LUCK_LEVEL_LABELS,
-  LUCK_LEVELS,
+  DEFAULT_LUCK_LEVELS,
+  getLuckLevelLabel,
 } from './lib/gameConfig'
 import { calculateCombination, formatCurrency, formatPercent } from './lib/scratcher'
 import {
@@ -16,7 +16,7 @@ import {
   saveStoredCombinations,
   saveStoredSettings,
 } from './lib/storage'
-import type { AppSettings, CalculationResult, CombinationConfig, MatchTier, SymbolConfig } from './types'
+import type { AppSettings, CalculationResult, CombinationConfig, LuckProbabilityMap, MatchTier, SymbolConfig } from './types'
 
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
@@ -26,8 +26,8 @@ function createTier(matchCount: number): MatchTier {
   return { id: createId('tier'), matchCount }
 }
 
-function createProbabilityMap(defaultInput: string, overrides: Partial<Record<number, string>> = {}) {
-  return Object.fromEntries(LUCK_LEVELS.map((level) => [String(level), overrides[level] ?? defaultInput]))
+function createProbabilityMap(luckLevels: number[], defaultInput: string, overrides: Partial<Record<number, string>> = {}) {
+  return Object.fromEntries(luckLevels.map((level) => [String(level), overrides[level] ?? defaultInput]))
 }
 
 function createSymbol(
@@ -47,17 +47,17 @@ function createSymbol(
   }
 }
 
-function createExamples(): CombinationConfig[] {
+function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
   const baseTiers = [createTier(1), createTier(2), createTier(3)]
   const teamTiers = [createTier(2), createTier(3)]
 
-  const apple = createSymbol('苹果', createProbabilityMap('38', { 1: '34', 2: '36', 4: '40', 5: '42' }), baseTiers, [2, 8, 40])
-  const star = createSymbol('星星', createProbabilityMap('34', { 1: '36', 2: '35', 4: '33', 5: '32' }), baseTiers, [-1, 12, 55])
-  const bell = createSymbol('铃铛', createProbabilityMap('28', { 1: '30', 2: '29', 4: '27', 5: '26' }), baseTiers, [0, 16, 60])
+  const apple = createSymbol('苹果', createProbabilityMap(luckLevels, '38', { 1: '34', 2: '36', 4: '40', 5: '42' }), baseTiers, [2, 8, 40])
+  const star = createSymbol('星星', createProbabilityMap(luckLevels, '34', { 1: '36', 2: '35', 4: '33', 5: '32' }), baseTiers, [-1, 12, 55])
+  const bell = createSymbol('铃铛', createProbabilityMap(luckLevels, '28', { 1: '30', 2: '29', 4: '27', 5: '26' }), baseTiers, [0, 16, 60])
 
-  const coin = createSymbol('金币', createProbabilityMap('42.2', { 1: '39', 2: '40.6', 4: '43.8', 5: '45.4' }), teamTiers, [6, 18])
-  const clover = createSymbol('四叶草', createProbabilityMap('32.8', { 1: '35', 2: '33.9', 4: '31.7', 5: '30.6' }), teamTiers, [9, 28])
-  const crown = createSymbol('皇冠', createProbabilityMap('25', { 1: '26', 2: '25.5', 4: '24.5', 5: '24' }), teamTiers, [-4, 66])
+  const coin = createSymbol('金币', createProbabilityMap(luckLevels, '42.2', { 1: '39', 2: '40.6', 4: '43.8', 5: '45.4' }), teamTiers, [6, 18])
+  const clover = createSymbol('四叶草', createProbabilityMap(luckLevels, '32.8', { 1: '35', 2: '33.9', 4: '31.7', 5: '30.6' }), teamTiers, [9, 28])
+  const crown = createSymbol('皇冠', createProbabilityMap(luckLevels, '25', { 1: '26', 2: '25.5', 4: '24.5', 5: '24' }), teamTiers, [-4, 66])
 
   return [
     {
@@ -81,11 +81,11 @@ function createExamples(): CombinationConfig[] {
   ]
 }
 
-function createBlankCombination(): CombinationConfig {
+function createBlankCombination(luckLevels: number[]): CombinationConfig {
   const tiers = [createTier(2), createTier(3)]
-  const apple = createSymbol('苹果', createProbabilityMap('40'), tiers, [10, 25])
-  const star = createSymbol('星星', createProbabilityMap('35'), tiers, [6, 18])
-  const diamond = createSymbol('钻石', createProbabilityMap('25'), tiers, [-3, 40])
+  const apple = createSymbol('苹果', createProbabilityMap(luckLevels, '40'), tiers, [10, 25])
+  const star = createSymbol('星星', createProbabilityMap(luckLevels, '35'), tiers, [6, 18])
+  const diamond = createSymbol('钻石', createProbabilityMap(luckLevels, '25'), tiers, [-3, 40])
 
   return {
     id: createId('combo'),
@@ -127,6 +127,34 @@ function cloneCombination(combination: CombinationConfig): CombinationConfig {
 
 function createDefaultRewardEntries(tiers: MatchTier[]) {
   return tiers.map((tier) => ({ tierId: tier.id, reward: 0 }))
+}
+
+function syncProbabilityMapToLuckLevels(probabilityByLuck: LuckProbabilityMap, luckLevels: number[]) {
+  const fallback = Object.values(probabilityByLuck).find((value) => value.trim()) ?? '0'
+
+  return Object.fromEntries(
+    luckLevels.map((level, index) => {
+      const currentValue = probabilityByLuck[String(level)]
+      const previousLevel = luckLevels[Math.max(index - 1, 0)]
+      return [String(level), currentValue ?? probabilityByLuck[String(previousLevel)] ?? fallback]
+    }),
+  )
+}
+
+function syncCombinationsToLuckLevels(combinations: CombinationConfig[], luckLevels: number[]) {
+  return combinations.map((combination) => ({
+    ...combination,
+    symbols: combination.symbols.map((symbol) => ({
+      ...symbol,
+      probabilityByLuck: syncProbabilityMapToLuckLevels(symbol.probabilityByLuck, luckLevels),
+    })),
+  }))
+}
+
+function shiftLuckLevel(luckLevels: number[], currentLevel: number, delta: -1 | 1) {
+  const currentIndex = Math.max(0, luckLevels.indexOf(currentLevel))
+  const nextIndex = Math.min(luckLevels.length - 1, Math.max(0, currentIndex + delta))
+  return luckLevels[nextIndex]
 }
 
 function buildSymbolRowTemplate(tierCount: number) {
@@ -183,6 +211,7 @@ function App() {
   const [combinations, setCombinations] = useState<CombinationConfig[]>(createExamples())
   const [settings, setSettings] = useState<AppSettings>({
     luckLevel: DEFAULT_LUCK_LEVEL,
+    luckLevels: [...DEFAULT_LUCK_LEVELS],
     rewardMultiplierPercent: 0,
   })
   const [expandedCombinationId, setExpandedCombinationId] = useState<string | null>(null)
@@ -202,7 +231,7 @@ function App() {
         return
       }
 
-      setCombinations(storedCombinations ?? createExamples())
+      setCombinations(syncCombinationsToLuckLevels(storedCombinations ?? createExamples(storedSettings.luckLevels), storedSettings.luckLevels))
       setSettings(storedSettings)
       setEditingLuckLevel(storedSettings.luckLevel)
       setHasHydrated(true)
@@ -265,8 +294,37 @@ function App() {
   const shiftGlobalLuckLevel = (delta: -1 | 1) => {
     setSettings((current) => ({
       ...current,
-      luckLevel: Math.min(LUCK_LEVELS[LUCK_LEVELS.length - 1], Math.max(LUCK_LEVELS[0], current.luckLevel + delta)),
+      luckLevel: shiftLuckLevel(current.luckLevels, current.luckLevel, delta),
     }))
+  }
+
+  const addLuckLevel = () => {
+    const nextLevel = settings.luckLevels[settings.luckLevels.length - 1] + 1
+    const nextLuckLevels = [...settings.luckLevels, nextLevel]
+
+    setCombinations((current) => syncCombinationsToLuckLevels(current, nextLuckLevels))
+    setSettings((current) => ({
+      ...current,
+      luckLevels: nextLuckLevels,
+    }))
+    setEditingLuckLevel(nextLevel)
+  }
+
+  const removeLuckLevel = () => {
+    if (settings.luckLevels.length <= 1) {
+      return
+    }
+
+    const nextLuckLevels = settings.luckLevels.slice(0, -1)
+    const fallbackLevel = nextLuckLevels[nextLuckLevels.length - 1]
+
+    setCombinations((current) => syncCombinationsToLuckLevels(current, nextLuckLevels))
+    setSettings((current) => ({
+      ...current,
+      luckLevels: nextLuckLevels,
+      luckLevel: nextLuckLevels.includes(current.luckLevel) ? current.luckLevel : fallbackLevel,
+    }))
+    setEditingLuckLevel((current) => (nextLuckLevels.includes(current) ? current : fallbackLevel))
   }
 
   const shiftGlobalMultiplier = (delta: number) => {
@@ -285,7 +343,7 @@ function App() {
     try {
       const imported = await importCombinations(file)
       startTransition(() => {
-        setCombinations(imported)
+        setCombinations(syncCombinationsToLuckLevels(imported, settings.luckLevels))
         setExpandedCombinationId(null)
         setNotice(`已导入 ${imported.length} 个组合。`)
       })
@@ -305,14 +363,14 @@ function App() {
             <button
               className="secondary-button small stepper-button"
               onClick={() => shiftGlobalLuckLevel(-1)}
-              disabled={settings.luckLevel === LUCK_LEVELS[0]}
+              disabled={settings.luckLevel === settings.luckLevels[0]}
             >
               ←
             </button>
             <div className="luck-display" aria-live="polite">
-              <strong>{LUCK_LEVEL_LABELS[settings.luckLevel]}</strong>
+              <strong>{getLuckLevelLabel(settings.luckLevel)}</strong>
               <div className="luck-meter" aria-hidden="true">
-                {LUCK_LEVELS.map((level) => (
+                {settings.luckLevels.map((level) => (
                   <span key={level} className={level <= settings.luckLevel ? 'is-filled' : ''} />
                 ))}
               </div>
@@ -320,12 +378,20 @@ function App() {
             <button
               className="secondary-button small stepper-button"
               onClick={() => shiftGlobalLuckLevel(1)}
-              disabled={settings.luckLevel === LUCK_LEVELS[LUCK_LEVELS.length - 1]}
+              disabled={settings.luckLevel === settings.luckLevels[settings.luckLevels.length - 1]}
             >
               →
             </button>
           </div>
-          <small>当前所有组合的收益、风险和对比都按这个运气等级计算。</small>
+          <div className="level-actions">
+            <button className="secondary-button small" onClick={removeLuckLevel} disabled={settings.luckLevels.length <= 1}>
+              删去最高等级
+            </button>
+            <button className="secondary-button small" onClick={addLuckLevel}>
+              新增一级
+            </button>
+          </div>
+          <small>当前共 {settings.luckLevels.length} 个可编辑运气等级，所有组合的收益、风险和对比都按当前等级计算。</small>
         </article>
         <article className="global-control-card">
           <span>全局倍率</span>
@@ -383,7 +449,7 @@ function App() {
           <button
             className="primary-button"
             onClick={() => {
-              const nextCombination = createBlankCombination()
+              const nextCombination = createBlankCombination(settings.luckLevels)
               setCombinations((current) => [...current, nextCombination])
               setExpandedCombinationId(nextCombination.id)
             }}
@@ -393,7 +459,7 @@ function App() {
           <button
             className="secondary-button"
             onClick={() => {
-              setCombinations(createExamples())
+              setCombinations(createExamples(settings.luckLevels))
               setExpandedCombinationId(null)
             }}
           >
@@ -417,7 +483,7 @@ function App() {
         <div className="panel-heading">
           <div>
             <h2>组合对比</h2>
-            <p>当前按 {LUCK_LEVEL_LABELS[settings.luckLevel]} 与全局倍率 {settings.rewardMultiplierPercent}% 计算期望奖惩、净收益和 ROI。</p>
+            <p>当前按 {getLuckLevelLabel(settings.luckLevel)} 与全局倍率 {settings.rewardMultiplierPercent}% 计算期望奖惩、净收益和 ROI。</p>
           </div>
         </div>
         <div className="comparison-table-wrap">
@@ -459,7 +525,7 @@ function App() {
               <div className="summary-main">
                 <span className="card-tag">组合编辑</span>
                 <h2>{combination.name || '未命名组合'}</h2>
-                <p className="summary-copy">{combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位 · 当前按 {LUCK_LEVEL_LABELS[settings.luckLevel]}</p>
+                <p className="summary-copy">{combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位 · 当前按 {getLuckLevelLabel(settings.luckLevel)}</p>
                 <div className="summary-badges">
                   {getCombinationBadges(combination, result).map((badge) => (
                     <span key={`${combination.id}-${badge.label}`} className={`summary-badge tone-${badge.tone}`}>
@@ -619,16 +685,16 @@ function App() {
                       <p>先选择要编辑的运气等级，再填写这个等级下的概率；收益显示始终按顶部全局运气等级计算。</p>
                     </div>
                     <div className="luck-editor-strip">
-                      {LUCK_LEVELS.map((level) => (
+                      {settings.luckLevels.map((level) => (
                         <button key={level} className={`secondary-button small ${editingLuckLevel === level ? 'is-active' : ''}`} onClick={() => setEditingLuckLevel(level)}>
-                          {LUCK_LEVEL_LABELS[level]}
+                          {getLuckLevelLabel(level)}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="section-header subtle-header">
                     <div>
-                      <p>当前正在编辑 {LUCK_LEVEL_LABELS[editingLuckLevel]} 的概率。支持 0 到 100 的小数，例如 42.2 表示 42.2%。</p>
+                      <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。支持 0 到 100 的小数，例如 42.2 表示 42.2%。</p>
                     </div>
                     <button
                       className="secondary-button small"
@@ -640,7 +706,7 @@ function App() {
                             {
                               id: createId('symbol'),
                               name: `符号${current.symbols.length + 1}`,
-                              probabilityByLuck: createProbabilityMap('0'),
+                              probabilityByLuck: createProbabilityMap(settings.luckLevels, '0'),
                               rewards: createDefaultRewardEntries(current.tiers),
                             },
                           ],
@@ -653,7 +719,7 @@ function App() {
                   <div className="editor-table">
                     <div className="editor-row editor-head dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combination.tiers.length) }}>
                       <span>名称</span>
-                      <span>{LUCK_LEVEL_LABELS[editingLuckLevel]} 概率</span>
+                      <span>{getLuckLevelLabel(editingLuckLevel)} 概率</span>
                       {combination.tiers.map((tier) => (
                         <span key={tier.id}>{tier.matchCount} 个相同</span>
                       ))}
@@ -739,7 +805,7 @@ function App() {
                   <div className="section-header compact">
                     <div>
                       <h3>计算结果</h3>
-                      <p>当前按 {LUCK_LEVEL_LABELS[settings.luckLevel]}、卡面等级 Lv {combination.cardLevel} 和全局倍率 {settings.rewardMultiplierPercent}% 计算。</p>
+                      <p>当前按 {getLuckLevelLabel(settings.luckLevel)}、卡面等级 Lv {combination.cardLevel} 和全局倍率 {settings.rewardMultiplierPercent}% 计算。</p>
                     </div>
                     <span className="chip">状态数 {result.stateCount.toLocaleString()}</span>
                   </div>

@@ -29,6 +29,7 @@ export type CombinationConfig = {
 
 export type AppSettings = {
   luckLevel: number
+  luckLevels: number[]
   rewardMultiplierPercent: number
 }
 
