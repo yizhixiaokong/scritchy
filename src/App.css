@@ -1,0 +1,396 @@
+.app-shell {
+  width: min(1380px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 32px 0 48px;
+}
+
+.hero-panel,
+.comparison-panel,
+.combo-card,
+.toolbar,
+.notice-banner {
+  background: rgba(255, 250, 241, 0.88);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(8px);
+}
+
+.hero-panel {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 24px;
+  padding: 32px;
+  border-radius: 28px;
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-panel::after {
+  content: '';
+  position: absolute;
+  inset: auto -12% -30% auto;
+  width: 260px;
+  height: 260px;
+  background: radial-gradient(circle, rgba(199, 91, 18, 0.2) 0%, rgba(199, 91, 18, 0) 72%);
+}
+
+.eyebrow,
+.card-tag,
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hero-panel h1,
+.comparison-panel h2,
+.combo-card h2,
+.editor-section h3,
+.results-section h3,
+.results-section h4 {
+  font-family: var(--display);
+  color: var(--ink);
+  margin: 0;
+}
+
+.hero-panel h1 {
+  font-size: clamp(2.5rem, 4vw, 4.5rem);
+  line-height: 0.96;
+  margin-top: 14px;
+  max-width: 10ch;
+}
+
+.hero-copy,
+.panel-heading p,
+.section-header p,
+.notice-banner {
+  color: var(--muted);
+}
+
+.hero-copy {
+  max-width: 56ch;
+  margin-top: 18px;
+  font-size: 1.05rem;
+}
+
+.hero-stats {
+  display: grid;
+  gap: 14px;
+}
+
+.hero-stats article,
+.result-grid article {
+  background: var(--paper-strong);
+  border: 1px solid rgba(65, 45, 23, 0.12);
+  border-radius: 20px;
+  padding: 18px 20px;
+}
+
+.hero-stats span,
+.result-grid span,
+.field-grid span,
+.editor-head,
+.detail-list span,
+.comparison-table th {
+  color: var(--muted);
+}
+
+.hero-stats strong,
+.result-grid strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+
+.hero-stats small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.toolbar,
+.comparison-panel,
+.cards-grid {
+  margin-top: 20px;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 22px;
+}
+
+.toolbar-group,
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.primary-button,
+.secondary-button,
+.text-button {
+  border: none;
+  border-radius: 14px;
+  transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.primary-button,
+.secondary-button {
+  padding: 12px 16px;
+  font-weight: 700;
+}
+
+.primary-button {
+  background: linear-gradient(135deg, #d8721b 0%, #b5490b 100%);
+  color: #fff8f0;
+  box-shadow: 0 12px 24px rgba(181, 73, 11, 0.22);
+}
+
+.secondary-button {
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--ink);
+  border: 1px solid rgba(65, 45, 23, 0.12);
+}
+
+.secondary-button.small {
+  padding: 9px 12px;
+}
+
+.text-button {
+  background: transparent;
+  color: var(--brand-deep);
+  padding: 6px 8px;
+  font-weight: 700;
+}
+
+.text-button.danger {
+  color: var(--bad);
+}
+
+.primary-button:hover,
+.secondary-button:hover,
+.text-button:hover {
+  transform: translateY(-1px);
+}
+
+.notice-banner {
+  padding: 14px 18px;
+  border-radius: 18px;
+}
+
+.comparison-panel,
+.combo-card {
+  border-radius: 26px;
+  padding: 24px;
+}
+
+.panel-heading,
+.section-header,
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 16px;
+}
+
+.section-header.compact {
+  align-items: center;
+}
+
+.comparison-table-wrap {
+  overflow-x: auto;
+  margin-top: 18px;
+}
+
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.comparison-table th,
+.comparison-table td {
+  padding: 14px 12px;
+  border-bottom: 1px solid rgba(65, 45, 23, 0.1);
+  text-align: left;
+}
+
+.comparison-table tr.is-invalid {
+  opacity: 0.7;
+}
+
+.cards-grid {
+  display: grid;
+  gap: 20px;
+}
+
+.base-grid,
+.result-grid,
+.details-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.base-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 18px;
+}
+
+.field-grid label,
+.editor-row,
+.issues-panel {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(65, 45, 23, 0.1);
+  border-radius: 18px;
+}
+
+.field-grid label {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.editor-section,
+.results-section {
+  margin-top: 22px;
+}
+
+.editor-table {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.editor-row {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr auto;
+  gap: 12px;
+  padding: 12px;
+  align-items: center;
+}
+
+.editor-row.four-columns {
+  grid-template-columns: 1.3fr 1fr 1fr auto;
+}
+
+.editor-head {
+  background: transparent;
+  border: none;
+  padding: 0 12px;
+  font-size: 0.88rem;
+}
+
+input,
+select {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(65, 45, 23, 0.18);
+  background: #fffdf8;
+  color: var(--ink);
+}
+
+input:focus,
+select:focus {
+  outline: 2px solid rgba(199, 91, 18, 0.22);
+  border-color: var(--brand);
+}
+
+.result-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 16px;
+}
+
+.details-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 18px;
+}
+
+.detail-list,
+.issues-panel ul {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.detail-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(65, 45, 23, 0.1);
+  border-radius: 16px;
+}
+
+.issues-panel {
+  margin-top: 16px;
+  padding: 18px;
+  border-color: rgba(163, 54, 41, 0.22);
+  background: rgba(255, 244, 243, 0.92);
+}
+
+.positive {
+  color: var(--good);
+}
+
+.negative {
+  color: var(--bad);
+}
+
+@media (max-width: 1100px) {
+  .hero-panel,
+  .base-grid,
+  .result-grid,
+  .details-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    width: min(100% - 18px, 1380px);
+    padding: 18px 0 28px;
+  }
+
+  .hero-panel,
+  .toolbar,
+  .comparison-panel,
+  .combo-card {
+    padding: 18px;
+    border-radius: 22px;
+  }
+
+  .toolbar,
+  .panel-heading,
+  .section-header,
+  .card-header,
+  .editor-row,
+  .editor-row.four-columns {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
+
+  .comparison-table th,
+  .comparison-table td {
+    white-space: nowrap;
+  }
+
+  .editor-head {
+    display: none;
+  }
+}
