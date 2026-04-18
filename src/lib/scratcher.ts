@@ -190,7 +190,8 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   const names = config.symbols.map((symbol) => symbol.name.trim())
   const lowerNames = new Set<string>()
   const globalRewardScale = 1 + options.rewardMultiplierPercent / 100
-  const maxSymbolCount = Math.max(...config.tiers.map((tier) => tier.matchCount), 0)
+  const cappedTierMatchCount = Math.max(...config.tiers.filter((tier) => tier.matchCount > 1).map((tier) => tier.matchCount), 0)
+  const maxSymbolCount = cappedTierMatchCount > 0 ? cappedTierMatchCount : config.scratchCount
 
   if (!config.name.trim()) {
     issues.push('组合名称不能为空。')
@@ -274,11 +275,11 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
     }
   })
 
-  if (config.tiers.length > 0 && config.scratchCount > config.symbols.length * maxSymbolCount) {
+  if (cappedTierMatchCount > 0 && config.scratchCount > config.symbols.length * maxSymbolCount) {
     issues.push(`当前隐藏规则下，每个符号最多出现 ${maxSymbolCount} 次，现有符号数量不足以填满 ${config.scratchCount} 张卡面。`)
   }
 
-  const stateCount = config.tiers.length > 0
+  const stateCount = cappedTierMatchCount > 0
     ? countStatesWithSymbolCap(config.scratchCount, config.symbols.length, maxSymbolCount)
     : countStates(config.scratchCount, config.symbols.length)
   if (stateCount > MAX_STATE_COUNT) {
