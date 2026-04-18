@@ -1,11 +1,12 @@
-import { CARD_LEVEL_BONUS_PERCENT } from './gameConfig'
-import type { CalculationResult, CombinationConfig, MatchTier } from '../types'
+import { getCardLevelRewardPercent } from './gameConfig'
+import type { CalculationResult, CardLevelRule, CombinationConfig, MatchTier } from '../types'
 
 const EPSILON = 1e-12
 const MAX_STATE_COUNT = 250000
 
 type CalculationOptions = {
   luckLevel: number
+  cardLevelRules: CardLevelRule[]
   rewardMultiplierPercent: number
 }
 
@@ -93,7 +94,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   const names = config.symbols.map((symbol) => symbol.name.trim())
   const lowerNames = new Set<string>()
   const rewardScale =
-    (1 + (Math.max(config.cardLevel, 1) - 1) * (CARD_LEVEL_BONUS_PERCENT / 100)) *
+    (1 + getCardLevelRewardPercent(options.cardLevelRules, Math.max(config.cardLevel, 1)) / 100) *
     (1 + options.rewardMultiplierPercent / 100)
 
   if (!config.name.trim()) {

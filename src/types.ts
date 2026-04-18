@@ -17,6 +17,11 @@ export type MatchTier = {
   matchCount: number
 }
 
+export type CardLevelRule = {
+  level: number
+  rewardMultiplierPercent: number
+}
+
 export type CombinationConfig = {
   id: string
   name: string
@@ -30,6 +35,7 @@ export type CombinationConfig = {
 export type AppSettings = {
   luckLevel: number
   luckLevels: number[]
+  cardLevelRules: CardLevelRule[]
   rewardMultiplierPercent: number
 }
 

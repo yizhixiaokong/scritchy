@@ -1,11 +1,13 @@
 import { startTransition, useEffect, useId, useRef, useState } from 'react'
 import './App.css'
 import {
-  CARD_LEVEL_BONUS_PERCENT,
   DEFAULT_CARD_LEVEL,
   DEFAULT_LUCK_LEVEL,
   DEFAULT_LUCK_LEVELS,
+  createDefaultCardLevelRules,
+  getCardLevelRewardPercent,
   getLuckLevelLabel,
+  normalizeCardLevelRules,
 } from './lib/gameConfig'
 import { calculateCombination, formatCurrency, formatPercent } from './lib/scratcher'
 import {
@@ -157,6 +159,17 @@ function shiftLuckLevel(luckLevels: number[], currentLevel: number, delta: -1 | 
   return luckLevels[nextIndex]
 }
 
+function getMaxCardLevel(combinations: CombinationConfig[]) {
+  return combinations.reduce((maxLevel, combination) => Math.max(maxLevel, combination.cardLevel), DEFAULT_CARD_LEVEL)
+}
+
+function syncCombinationsToCardLevelRules(combinations: CombinationConfig[], maxCardLevel: number) {
+  return combinations.map((combination) => ({
+    ...combination,
+    cardLevel: Math.min(Math.max(combination.cardLevel, DEFAULT_CARD_LEVEL), maxCardLevel),
+  }))
+}
+
 function buildSymbolRowTemplate(tierCount: number) {
   return `1.2fr minmax(120px, 0.9fr) repeat(${tierCount}, minmax(110px, 0.8fr)) auto`
 }
@@ -212,6 +225,7 @@ function App() {
   const [settings, setSettings] = useState<AppSettings>({
     luckLevel: DEFAULT_LUCK_LEVEL,
     luckLevels: [...DEFAULT_LUCK_LEVELS],
+    cardLevelRules: createDefaultCardLevelRules(),
     rewardMultiplierPercent: 0,
   })
   const [expandedCombinationId, setExpandedCombinationId] = useState<string | null>(null)
@@ -231,8 +245,14 @@ function App() {
         return
       }
 
-      setCombinations(syncCombinationsToLuckLevels(storedCombinations ?? createExamples(storedSettings.luckLevels), storedSettings.luckLevels))
-      setSettings(storedSettings)
+      const nextCombinations = syncCombinationsToLuckLevels(storedCombinations ?? createExamples(storedSettings.luckLevels), storedSettings.luckLevels)
+      const nextSettings = {
+        ...storedSettings,
+        cardLevelRules: normalizeCardLevelRules(storedSettings.cardLevelRules, getMaxCardLevel(nextCombinations)),
+      }
+
+      setCombinations(nextCombinations)
+      setSettings(nextSettings)
       setEditingLuckLevel(storedSettings.luckLevel)
       setHasHydrated(true)
     }
@@ -279,6 +299,7 @@ function App() {
     combination,
     result: calculateCombination(combination, {
       luckLevel: settings.luckLevel,
+      cardLevelRules: settings.cardLevelRules,
       rewardMultiplierPercent: settings.rewardMultiplierPercent,
     }),
   }))
@@ -286,6 +307,7 @@ function App() {
   const validResults = results.filter((entry) => entry.result.valid)
   const bestNet = [...validResults].sort((left, right) => right.result.expectedNet - left.result.expectedNet)[0]
   const bestRoi = [...validResults].sort((left, right) => right.result.roi - left.result.roi)[0]
+  const maxCardLevel = settings.cardLevelRules[settings.cardLevelRules.length - 1]?.level ?? DEFAULT_CARD_LEVEL
 
   const updateCombination = (combinationId: string, updater: (current: CombinationConfig) => CombinationConfig) => {
     setCombinations((current) => current.map((combination) => (combination.id === combinationId ? updater(combination) : combination)))
@@ -334,6 +356,37 @@ function App() {
     }))
   }
 
+  const addCardLevelRule = () => {
+    setSettings((current) => ({
+      ...current,
+      cardLevelRules: normalizeCardLevelRules(current.cardLevelRules, current.cardLevelRules.length + 1),
+    }))
+  }
+
+  const removeCardLevelRule = () => {
+    if (settings.cardLevelRules.length <= 1) {
+      return
+    }
+
+    const nextCardLevelRules = settings.cardLevelRules.slice(0, -1)
+    const maxCardLevel = nextCardLevelRules[nextCardLevelRules.length - 1].level
+
+    setCombinations((current) => syncCombinationsToCardLevelRules(current, maxCardLevel))
+    setSettings((current) => ({
+      ...current,
+      cardLevelRules: nextCardLevelRules,
+    }))
+  }
+
+  const updateCardLevelRule = (level: number, rewardMultiplierPercent: number) => {
+    setSettings((current) => ({
+      ...current,
+      cardLevelRules: current.cardLevelRules.map((rule) =>
+        rule.level === level ? { ...rule, rewardMultiplierPercent } : rule,
+      ),
+    }))
+  }
+
   const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) {
@@ -343,7 +396,14 @@ function App() {
     try {
       const imported = await importCombinations(file)
       startTransition(() => {
-        setCombinations(syncCombinationsToLuckLevels(imported, settings.luckLevels))
+        const nextCombinations = syncCombinationsToLuckLevels(imported, settings.luckLevels)
+        const nextCardLevelRules = normalizeCardLevelRules(settings.cardLevelRules, getMaxCardLevel(nextCombinations))
+
+        setCombinations(nextCombinations)
+        setSettings((current) => ({
+          ...current,
+          cardLevelRules: nextCardLevelRules,
+        }))
         setExpandedCombinationId(null)
         setNotice(`已导入 ${imported.length} 个组合。`)
       })
@@ -415,6 +475,32 @@ function App() {
             </button>
           </div>
           <small>倍率只放大奖惩，不影响成本。例如 45 表示所有奖惩额外增加 45%。</small>
+        </article>
+        <article className="global-control-card">
+          <span>卡面等级规则</span>
+          <div className="card-level-rule-list">
+            {settings.cardLevelRules.map((rule) => (
+              <label key={rule.level} className="card-level-rule-row">
+                <strong>Lv {rule.level}</strong>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={rule.rewardMultiplierPercent}
+                  onChange={(event) => updateCardLevelRule(rule.level, Number(event.target.value))}
+                />
+                <small>%</small>
+              </label>
+            ))}
+          </div>
+          <div className="level-actions">
+            <button className="secondary-button small" onClick={removeCardLevelRule} disabled={settings.cardLevelRules.length <= 1}>
+              删去最高卡面等级
+            </button>
+            <button className="secondary-button small" onClick={addCardLevelRule}>
+              新增卡面等级
+            </button>
+          </div>
+          <small>这里定义每个卡面等级对应的奖惩增幅，组合里的卡面等级会直接引用这套规则。</small>
         </article>
       </section>
 
@@ -539,14 +625,14 @@ function App() {
                 <div className="summary-level-strip">
                   <div>
                     <span>卡面等级</span>
-                    <small>每级额外增加 {CARD_LEVEL_BONUS_PERCENT}% 奖惩</small>
+                    <small>当前 Lv {combination.cardLevel} 对应 {getCardLevelRewardPercent(settings.cardLevelRules, combination.cardLevel)}% 奖惩增幅</small>
                   </div>
                   <div className="stepper-row small-stepper">
                     <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.max(1, current.cardLevel - 1) }))} disabled={combination.cardLevel <= 1}>
                       -
                     </button>
                     <strong>Lv {combination.cardLevel}</strong>
-                    <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: current.cardLevel + 1 }))}>
+                    <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.min(maxCardLevel, current.cardLevel + 1) }))} disabled={combination.cardLevel >= maxCardLevel}>
                       +
                     </button>
                   </div>
