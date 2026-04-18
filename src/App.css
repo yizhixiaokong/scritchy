@@ -797,6 +797,30 @@
   padding: 14px;
 }
 
+.money-input-stack {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.money-input-cell {
+  align-content: start;
+}
+
+.money-input-hint {
+  min-height: 1.2em;
+  color: var(--brand-deep);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.money-unit-note {
+  margin: 8px 0 0;
+  color: var(--brand-deep);
+  font-size: 0.9rem;
+}
+
 .editor-section,
 .results-section {
   margin-top: 22px;

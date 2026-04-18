@@ -8,7 +8,7 @@ import {
   getCardLevelMultiplier,
   getLuckLevelLabel,
 } from './lib/gameConfig'
-import { calculateCombination, formatCurrency, formatPercent } from './lib/scratcher'
+import { calculateCombination, formatCompactCurrency, formatCurrency, formatPercent } from './lib/scratcher'
 import {
   exportCombinations,
   importCombinations,
@@ -240,6 +240,36 @@ function preventWheelValueChange(event: React.WheelEvent<HTMLInputElement>) {
   if (document.activeElement === event.currentTarget) {
     event.currentTarget.blur()
   }
+}
+
+function parseAmountInputValue(value: string | number) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null
+  }
+
+  if (isTransientNumberInput(value)) {
+    return null
+  }
+
+  const parsedValue = Number(value)
+  return Number.isFinite(parsedValue) ? parsedValue : null
+}
+
+function formatAmountInputHint(value: string | number) {
+  const parsedValue = parseAmountInputValue(value)
+  if (parsedValue === null) {
+    return 'K=千 / M=百万 / B=十亿 / T=万亿'
+  }
+
+  const compactValue = formatCompactCurrency(parsedValue)
+  if (Math.abs(parsedValue) < 1000) {
+    return compactValue
+  }
+
+  const groupedValue = new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 2,
+  }).format(parsedValue)
+  return `约 ${compactValue} · ${groupedValue}`
 }
 
 function areCombinationConfigsEqual(left: CombinationConfig, right: CombinationConfig) {
@@ -1073,7 +1103,10 @@ function App() {
                 </label>
                 <label>
                   <span>购卡成本</span>
-                  <input type="number" min="0" step="0.01" value={combinationModal.draft.cost} onWheel={preventWheelValueChange} onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) }))} />
+                  <div className="money-input-stack">
+                    <input type="number" min="0" step="0.01" value={combinationModal.draft.cost} onWheel={preventWheelValueChange} onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) }))} />
+                    <small className="money-input-hint">{formatAmountInputHint(combinationModal.draft.cost)}</small>
+                  </div>
                 </label>
                 <label>
                   <span>卡面数量</span>
@@ -1176,6 +1209,7 @@ function App() {
                 <div className="section-header subtle-header">
                   <div>
                     <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。裸数字统一按百分比解释，例如 42.2 表示 42.2%，0.1 表示 0.1%。</p>
+                    <p className="money-unit-note">金额输入会实时显示单位提示：K=千，M=百万，B=十亿，T=万亿。</p>
                   </div>
                   <button
                     className="secondary-button small"
@@ -1240,74 +1274,76 @@ function App() {
                         const rewardInputValue = draftInputValues[rewardInputKey] ?? String(rewardEntry?.reward ?? 0)
 
                         return (
-                          <input
-                            key={`${symbol.id}-${tier.id}`}
-                            type="text"
-                            inputMode="decimal"
-                            value={rewardInputValue}
-                            onChange={(event) => {
-                              const nextValue = event.target.value
-                              setDraftInputValues((current) => ({
-                                ...current,
-                                [rewardInputKey]: nextValue,
-                              }))
+                          <div key={`${symbol.id}-${tier.id}`} className="money-input-stack money-input-cell">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={rewardInputValue}
+                              onChange={(event) => {
+                                const nextValue = event.target.value
+                                setDraftInputValues((current) => ({
+                                  ...current,
+                                  [rewardInputKey]: nextValue,
+                                }))
 
-                              if (isTransientNumberInput(nextValue)) {
-                                return
-                              }
+                                if (isTransientNumberInput(nextValue)) {
+                                  return
+                                }
 
-                              const parsedValue = Number(nextValue)
-                              if (!Number.isFinite(parsedValue)) {
-                                return
-                              }
+                                const parsedValue = Number(nextValue)
+                                if (!Number.isFinite(parsedValue)) {
+                                  return
+                                }
 
-                              updateDraftCombination((current) => ({
-                                ...current,
-                                symbols: current.symbols.map((entry) => {
-                                  if (entry.id !== symbol.id) {
-                                    return entry
-                                  }
+                                updateDraftCombination((current) => ({
+                                  ...current,
+                                  symbols: current.symbols.map((entry) => {
+                                    if (entry.id !== symbol.id) {
+                                      return entry
+                                    }
 
-                                  return {
-                                    ...entry,
-                                    rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: parsedValue } : reward),
-                                  }
-                                }),
-                              }))
-                            }}
-                            onBlur={() => {
-                              const rawValue = draftInputValues[rewardInputKey]
-                              if (rawValue === undefined) {
-                                return
-                              }
+                                    return {
+                                      ...entry,
+                                      rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: parsedValue } : reward),
+                                    }
+                                  }),
+                                }))
+                              }}
+                              onBlur={() => {
+                                const rawValue = draftInputValues[rewardInputKey]
+                                if (rawValue === undefined) {
+                                  return
+                                }
 
-                              const fallbackValue = rewardEntry?.reward ?? 0
-                              const parsedValue = Number(rawValue)
-                              const nextValue = isTransientNumberInput(rawValue) || !Number.isFinite(parsedValue)
-                                ? fallbackValue
-                                : parsedValue
+                                const fallbackValue = rewardEntry?.reward ?? 0
+                                const parsedValue = Number(rawValue)
+                                const nextValue = isTransientNumberInput(rawValue) || !Number.isFinite(parsedValue)
+                                  ? fallbackValue
+                                  : parsedValue
 
-                              setDraftInputValues((current) => {
-                                const nextInputs = { ...current }
-                                delete nextInputs[rewardInputKey]
-                                return nextInputs
-                              })
+                                setDraftInputValues((current) => {
+                                  const nextInputs = { ...current }
+                                  delete nextInputs[rewardInputKey]
+                                  return nextInputs
+                                })
 
-                              updateDraftCombination((current) => ({
-                                ...current,
-                                symbols: current.symbols.map((entry) => {
-                                  if (entry.id !== symbol.id) {
-                                    return entry
-                                  }
+                                updateDraftCombination((current) => ({
+                                  ...current,
+                                  symbols: current.symbols.map((entry) => {
+                                    if (entry.id !== symbol.id) {
+                                      return entry
+                                    }
 
-                                  return {
-                                    ...entry,
-                                    rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: nextValue } : reward),
-                                  }
-                                }),
-                              }))
-                            }}
-                          />
+                                    return {
+                                      ...entry,
+                                      rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: nextValue } : reward),
+                                    }
+                                  }),
+                                }))
+                              }}
+                            />
+                            <small className="money-input-hint">{formatAmountInputHint(rewardInputValue)}</small>
+                          </div>
                         )
                       })}
                       <button
