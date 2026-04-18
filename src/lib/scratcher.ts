@@ -1,7 +1,13 @@
+import { CARD_LEVEL_BONUS_PERCENT } from './gameConfig'
 import type { CalculationResult, CombinationConfig, MatchTier } from '../types'
 
 const EPSILON = 1e-12
 const MAX_STATE_COUNT = 250000
+
+type CalculationOptions = {
+  luckLevel: number
+  rewardMultiplierPercent: number
+}
 
 export function formatPercent(value: number) {
   return `${(value * 100).toFixed(2)}%`
@@ -78,12 +84,17 @@ function binomialCoefficient(total: number, choose: number) {
   return result
 }
 
-export function calculateCombination(config: CombinationConfig): CalculationResult {
+export function calculateCombination(config: CombinationConfig, options: CalculationOptions): CalculationResult {
   const issues: string[] = []
-  const parsedProbabilities = config.symbols.map((symbol) => parseProbabilityInput(symbol.probabilityInput))
+  const parsedProbabilities = config.symbols.map((symbol) =>
+    parseProbabilityInput(symbol.probabilityByLuck[String(options.luckLevel)] ?? ''),
+  )
   const probabilityValues = parsedProbabilities.map((probability) => probability ?? 0)
   const names = config.symbols.map((symbol) => symbol.name.trim())
   const lowerNames = new Set<string>()
+  const rewardScale =
+    (1 + (Math.max(config.cardLevel, 1) - 1) * (CARD_LEVEL_BONUS_PERCENT / 100)) *
+    (1 + options.rewardMultiplierPercent / 100)
 
   if (!config.name.trim()) {
     issues.push('组合名称不能为空。')
@@ -95,6 +106,10 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
 
   if (!Number.isInteger(config.scratchCount) || config.scratchCount < 1) {
     issues.push('卡面数量必须是大于等于 1 的整数。')
+  }
+
+  if (!Number.isInteger(config.cardLevel) || config.cardLevel < 1) {
+    issues.push('卡面等级必须是大于等于 1 的整数。')
   }
 
   if (config.symbols.length < 2) {
@@ -116,7 +131,7 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
 
   parsedProbabilities.forEach((probability, index) => {
     if (probability === null || probability < 0 || probability > 1) {
-      issues.push(`符号“${names[index] || `#${index + 1}`}”的概率格式无效。`)
+      issues.push(`符号“${names[index] || `#${index + 1}`}”在当前运气等级下的概率格式无效。`)
     }
   })
 
@@ -124,7 +139,7 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
   const probabilitySum = probabilityValues.reduce((sum, probability) => sum + probability, 0)
 
   if (allProbabilitiesValid && Math.abs(probabilitySum - 1) > 0.0001) {
-    issues.push(`符号概率总和必须等于 1，当前为 ${probabilitySum.toFixed(6)}。`)
+    issues.push(`当前运气等级下的符号概率总和必须等于 1，当前为 ${probabilitySum.toFixed(6)}。`)
   }
 
   if (config.tiers.length === 0) {
@@ -176,7 +191,7 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
       label: buildRuleLabel(
         tierMap.get(rewardEntry.tierId) ?? config.tiers[0],
         names[symbolIndexMap.get(symbol.id) ?? 0] || '未知符号',
-        rewardEntry.reward,
+        rewardEntry.reward * rewardScale,
       ),
       expectedContribution: 0,
     })),
@@ -201,7 +216,7 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
   const ruleContributionMap = new Map<string, number>()
   const payoutMap = new Map<number, number>()
   let expectedGross = 0
-  let maxReward = 0
+  let maxReward = Number.NEGATIVE_INFINITY
 
   const evaluateState = (probability: number) => {
     let totalReward = 0
@@ -219,7 +234,7 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
         }
 
         const completeSets = Math.floor(counts[symbolIndex] / tier.matchCount)
-        const contribution = completeSets * rewardEntry.reward
+        const contribution = completeSets * rewardEntry.reward * rewardScale
         totalReward += contribution
 
         if (contribution !== 0) {
@@ -268,7 +283,7 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
     expectedGross,
     expectedNet,
     roi: config.cost === 0 ? 0 : expectedNet / config.cost,
-    maxReward,
+    maxReward: Number.isFinite(maxReward) ? maxReward : 0,
     ruleSummaries: config.symbols.flatMap((symbol) => {
       const symbolIndex = symbolIndexMap.get(symbol.id) ?? 0
       return symbol.rewards.map((rewardEntry) => {
@@ -276,7 +291,7 @@ export function calculateCombination(config: CombinationConfig): CalculationResu
         const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
         return {
           ruleId: ruleKey,
-          label: buildRuleLabel(tier, names[symbolIndex] || '未知符号', rewardEntry.reward),
+          label: buildRuleLabel(tier, names[symbolIndex] || '未知符号', rewardEntry.reward * rewardScale),
           expectedContribution: ruleContributionMap.get(ruleKey) ?? 0,
         }
       })

@@ -1,6 +1,13 @@
-import type { CombinationConfig, MatchTier, SymbolReward } from '../types'
+import {
+  DEFAULT_CARD_LEVEL,
+  DEFAULT_GLOBAL_MULTIPLIER,
+  DEFAULT_LUCK_LEVEL,
+  LUCK_LEVELS,
+} from './gameConfig'
+import type { AppSettings, CombinationConfig, LuckProbabilityMap, MatchTier, SymbolReward } from '../types'
 
 const STORAGE_KEY = 'scritchy-combinations'
+const SETTINGS_STORAGE_KEY = 'scritchy-settings'
 
 type LegacyPrizeRule = {
   id: string
@@ -12,7 +19,8 @@ type LegacyPrizeRule = {
 type LegacySymbolConfig = {
   id: string
   name: string
-  probabilityInput: string
+  probabilityInput?: string
+  probabilityByLuck?: LuckProbabilityMap
   rewards?: SymbolReward[]
 }
 
@@ -21,6 +29,7 @@ type LegacyCombinationConfig = {
   name: string
   cost: number
   scratchCount: number
+  cardLevel?: number
   symbols: LegacySymbolConfig[]
   tiers?: MatchTier[]
   rules?: LegacyPrizeRule[]
@@ -28,6 +37,17 @@ type LegacyCombinationConfig = {
 
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
+}
+
+function createDefaultProbabilityMap(probabilityInput = '0') {
+  return Object.fromEntries(LUCK_LEVELS.map((level) => [String(level), probabilityInput]))
+}
+
+function normalizeProbabilityMap(symbol: LegacySymbolConfig) {
+  return {
+    ...createDefaultProbabilityMap(symbol.probabilityInput ?? '0'),
+    ...(symbol.probabilityByLuck ?? {}),
+  }
 }
 
 function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], legacyRules: LegacyPrizeRule[]) {
@@ -67,11 +87,15 @@ function normalizeCombination(combination: LegacyCombinationConfig): Combination
     name: combination.name,
     cost: combination.cost,
     scratchCount: combination.scratchCount,
+    cardLevel:
+      Number.isInteger(combination.cardLevel) && (combination.cardLevel ?? 0) >= 1
+        ? (combination.cardLevel as number)
+        : DEFAULT_CARD_LEVEL,
     tiers: fallbackTiers,
     symbols: combination.symbols.map((symbol) => ({
       id: symbol.id,
       name: symbol.name,
-      probabilityInput: symbol.probabilityInput,
+      probabilityByLuck: normalizeProbabilityMap(symbol),
       rewards: normalizeSymbolRewards(symbol, fallbackTiers, legacyRules),
     })),
   }
@@ -94,6 +118,40 @@ export function loadStoredCombinations(): CombinationConfig[] | null {
 
 export function saveStoredCombinations(combinations: CombinationConfig[]) {
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(combinations))
+}
+
+export function loadStoredSettings(): AppSettings {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
+    if (!raw) {
+      return {
+        luckLevel: DEFAULT_LUCK_LEVEL,
+        rewardMultiplierPercent: DEFAULT_GLOBAL_MULTIPLIER,
+      }
+    }
+
+    const parsed = JSON.parse(raw) as Partial<AppSettings>
+
+    return {
+      luckLevel:
+        typeof parsed.luckLevel === 'number' && LUCK_LEVELS.includes(parsed.luckLevel as (typeof LUCK_LEVELS)[number])
+          ? parsed.luckLevel
+          : DEFAULT_LUCK_LEVEL,
+      rewardMultiplierPercent:
+        typeof parsed.rewardMultiplierPercent === 'number'
+          ? parsed.rewardMultiplierPercent
+          : DEFAULT_GLOBAL_MULTIPLIER,
+    }
+  } catch {
+    return {
+      luckLevel: DEFAULT_LUCK_LEVEL,
+      rewardMultiplierPercent: DEFAULT_GLOBAL_MULTIPLIER,
+    }
+  }
+}
+
+export function saveStoredSettings(settings: AppSettings) {
+  window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
 }
 
 export function exportCombinations(combinations: CombinationConfig[]) {

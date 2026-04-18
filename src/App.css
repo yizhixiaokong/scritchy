@@ -4,6 +4,52 @@
   padding: 32px 0 48px;
 }
 
+.global-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.global-control-card {
+  background: rgba(255, 250, 241, 0.88);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  border-radius: 24px;
+  padding: 18px 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.global-control-card span,
+.summary-level-strip span {
+  color: var(--muted);
+}
+
+.global-control-card strong,
+.summary-level-strip strong {
+  font-size: 1.1rem;
+}
+
+.global-control-card small,
+.summary-level-strip small {
+  color: var(--muted);
+}
+
+.stepper-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stepper-row input {
+  max-width: 120px;
+}
+
+.multiplier-row input {
+  text-align: center;
+}
+
 .hero-panel,
 .comparison-panel,
 .combo-card,
@@ -307,6 +353,21 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.summary-level-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(65, 45, 23, 0.12);
+}
+
+.small-stepper {
+  justify-content: flex-end;
+}
+
 .summary-metrics article {
   background: var(--paper-strong);
   border: 1px solid rgba(65, 45, 23, 0.12);
@@ -325,6 +386,23 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
+}
+
+.luck-editor-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.secondary-button.is-active {
+  background: rgba(199, 91, 18, 0.14);
+  border-color: rgba(199, 91, 18, 0.35);
+  color: var(--brand-deep);
+}
+
+.subtle-header {
+  margin-top: 12px;
 }
 
 .combo-editor-body {
@@ -474,6 +552,7 @@ select:focus {
 }
 
 @media (max-width: 1100px) {
+  .global-controls,
   .hero-panel,
   .combo-summary,
   .base-grid,
@@ -491,6 +570,7 @@ select:focus {
   }
 
   .hero-panel,
+  .global-control-card,
   .toolbar,
   .comparison-panel,
   .combo-card {
@@ -503,6 +583,7 @@ select:focus {
   .section-header,
   .card-header,
   .combo-summary,
+  .summary-level-strip,
   .editor-row,
   .editor-row.four-columns,
   .tier-item {
@@ -511,6 +592,11 @@ select:focus {
   }
 
   .compact-actions {
+    justify-content: stretch;
+  }
+
+  .luck-editor-strip,
+  .small-stepper {
     justify-content: stretch;
   }
 

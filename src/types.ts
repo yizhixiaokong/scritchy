@@ -1,7 +1,9 @@
+export type LuckProbabilityMap = Record<string, string>
+
 export type SymbolConfig = {
   id: string
   name: string
-  probabilityInput: string
+  probabilityByLuck: LuckProbabilityMap
   rewards: SymbolReward[]
 }
 
@@ -20,8 +22,14 @@ export type CombinationConfig = {
   name: string
   cost: number
   scratchCount: number
+  cardLevel: number
   symbols: SymbolConfig[]
   tiers: MatchTier[]
+}
+
+export type AppSettings = {
+  luckLevel: number
+  rewardMultiplierPercent: number
 }
 
 export type RuleSummary = {
