@@ -1,5 +1,13 @@
 export type LuckProbabilityMap = Record<string, string>
 
+export type AmountUnit = 'base' | 'K' | 'M' | 'B' | 'T'
+
+export type CombinationGroup = {
+  id: string
+  name: string
+  baseUnit: AmountUnit
+}
+
 export type SymbolConfig = {
   id: string
   name: string
@@ -20,6 +28,7 @@ export type MatchTier = {
 
 export type CombinationConfig = {
   id: string
+  groupId: string
   name: string
   enabled: boolean
   cost: number

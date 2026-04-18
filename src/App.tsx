@@ -8,19 +8,44 @@ import {
   getCardLevelMultiplier,
   getLuckLevelLabel,
 } from './lib/gameConfig'
-import { calculateCombination, formatCompactCurrency, formatCurrency, formatPercent } from './lib/scratcher'
+import { calculateCombination, formatCurrency, formatCurrencyByUnit, formatPercent, getAmountUnitScale } from './lib/scratcher'
 import {
   exportCombinations,
   importCombinations,
   loadStoredCombinations,
+  loadStoredGroups,
   loadStoredSettings,
   saveStoredCombinations,
+  saveStoredGroups,
   saveStoredSettings,
 } from './lib/storage'
-import type { AppSettings, CalculationResult, CombinationConfig, LuckProbabilityMap, MatchTier, SymbolConfig } from './types'
+import type { AmountUnit, AppSettings, CalculationResult, CombinationConfig, CombinationGroup, LuckProbabilityMap, MatchTier, SymbolConfig } from './types'
 
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
+}
+
+function createGroup(name: string, baseUnit: AmountUnit = 'base'): CombinationGroup {
+  return {
+    id: createId('group'),
+    name,
+    baseUnit,
+  }
+}
+
+function getAmountUnitLabel(unit: AmountUnit) {
+  switch (unit) {
+    case 'K':
+      return '千'
+    case 'M':
+      return '百万'
+    case 'B':
+      return '十亿'
+    case 'T':
+      return '万亿'
+    default:
+      return '基础值'
+  }
 }
 
 function ChevronIcon({ direction }: { direction: 'left' | 'right' }) {
@@ -75,6 +100,7 @@ function createSymbol(
 }
 
 function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
+  const defaultGroup = createGroup('分组 1')
   const baseTiers = [createTier(1), createTier(2), createTier(3)]
   const teamTiers = [createTier(2), createTier(3)]
 
@@ -89,6 +115,7 @@ function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
   return [
     {
       id: createId('combo'),
+      groupId: defaultGroup.id,
       name: '三格基础卡',
       enabled: true,
       cost: 8,
@@ -99,6 +126,7 @@ function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
     },
     {
       id: createId('combo'),
+      groupId: defaultGroup.id,
       name: '六格组队卡',
       enabled: true,
       cost: 20,
@@ -110,7 +138,16 @@ function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
   ]
 }
 
-function createBlankCombination(luckLevels: number[]): CombinationConfig {
+function createExampleSeed(luckLevels = DEFAULT_LUCK_LEVELS) {
+  const groups = [createGroup('分组 1')]
+  const combinations = createExamples(luckLevels).map((combination) => ({
+    ...combination,
+    groupId: groups[0].id,
+  }))
+  return { groups, combinations }
+}
+
+function createBlankCombination(luckLevels: number[], groupId: string): CombinationConfig {
   const tiers = [createTier(2)]
   const apple = createSymbol('苹果', createProbabilityMap(luckLevels, '40'), tiers, [10])
   const star = createSymbol('星星', createProbabilityMap(luckLevels, '35'), tiers, [6])
@@ -118,6 +155,7 @@ function createBlankCombination(luckLevels: number[]): CombinationConfig {
 
   return {
     id: createId('combo'),
+    groupId,
     name: '新组合',
     enabled: true,
     cost: 10,
@@ -257,21 +295,14 @@ function parseAmountInputValue(value: string | number) {
   return Number.isFinite(parsedValue) ? parsedValue : null
 }
 
-function formatAmountInputHint(value: string | number) {
+function formatAmountInputHintByUnit(value: string | number, unit: AmountUnit) {
   const parsedValue = parseAmountInputValue(value)
   if (parsedValue === null) {
-    return 'K=千 / M=百万 / B=十亿 / T=万亿'
+    return `当前分组按 ${getAmountUnitLabel(unit)} 输入`
   }
 
-  const compactValue = formatCompactCurrency(parsedValue)
-  if (Math.abs(parsedValue) < 1000) {
-    return compactValue
-  }
-
-  const groupedValue = new Intl.NumberFormat('en-US', {
-    maximumFractionDigits: 2,
-  }).format(parsedValue)
-  return `约 ${compactValue} · ${groupedValue}`
+  const absoluteValue = parsedValue * getAmountUnitScale(unit)
+  return formatCurrencyByUnit(absoluteValue, unit)
 }
 
 function getDefaultTriggerThresholdLabel(tiers: MatchTier[]) {
@@ -478,8 +509,11 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const shouldCloseModalFromBackdropRef = useRef(false)
   const modalInitialDraftRef = useRef<CombinationConfig | null>(null)
+  const defaultSeed = createExampleSeed()
   const [notice, setNotice] = useState('')
-  const [combinations, setCombinations] = useState<CombinationConfig[]>(createExamples())
+  const [groups, setGroups] = useState<CombinationGroup[]>(defaultSeed.groups)
+  const [combinations, setCombinations] = useState<CombinationConfig[]>(defaultSeed.combinations)
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<string[]>([])
   const [settings, setSettings] = useState<AppSettings>({
     luckLevel: DEFAULT_LUCK_LEVEL,
     luckLevels: [...DEFAULT_LUCK_LEVELS],
@@ -494,7 +528,8 @@ function App() {
     let disposed = false
 
     const hydrate = async () => {
-      const [storedCombinations, storedSettings] = await Promise.all([
+      const [storedGroups, storedCombinations, storedSettings] = await Promise.all([
+        loadStoredGroups(),
         loadStoredCombinations(),
         loadStoredSettings(),
       ])
@@ -503,12 +538,14 @@ function App() {
         return
       }
 
+      const fallbackSeed = createExampleSeed(storedSettings.luckLevels)
       const baseCombinations = syncCombinationsToLuckLevels(
-        storedCombinations ?? createExamples(storedSettings.luckLevels),
+        storedCombinations ?? fallbackSeed.combinations,
         storedSettings.luckLevels,
       )
       const migrated = migrateLuckLevelsToZeroBase(baseCombinations, storedSettings)
 
+      setGroups(storedGroups.length > 0 ? storedGroups : fallbackSeed.groups)
       setCombinations(migrated.combinations)
       setSettings(migrated.settings)
       setEditingLuckLevel(migrated.settings.luckLevel)
@@ -527,8 +564,20 @@ function App() {
       return
     }
 
+    void saveStoredGroups(groups)
+  }, [groups, hasHydrated])
+
+  useEffect(() => {
+    if (!hasHydrated) {
+      return
+    }
+
     void saveStoredCombinations(combinations)
   }, [combinations, hasHydrated])
+
+  useEffect(() => {
+    setCollapsedGroupIds((current) => current.filter((groupId) => groups.some((group) => group.id === groupId)))
+  }, [groups])
 
   useEffect(() => {
     if (!hasHydrated) {
@@ -586,6 +635,11 @@ function App() {
   const validResults = activeResults.filter((entry) => entry.result.valid)
   const bestNet = [...validResults].sort((left, right) => right.result.expectedNet - left.result.expectedNet)[0]
   const bestRoi = [...validResults].sort((left, right) => right.result.roi - left.result.roi)[0]
+  const groupMap = new Map(groups.map((group) => [group.id, group]))
+
+  const getGroupById = (groupId: string) => groupMap.get(groupId) ?? groups[0] ?? defaultSeed.groups[0]
+
+  const formatGroupedCurrency = (value: number, groupId: string) => formatCurrencyByUnit(value, getGroupById(groupId).baseUnit)
 
   const updateCombination = (combinationId: string, updater: (current: CombinationConfig) => CombinationConfig) => {
     setCombinations((current) => current.map((combination) => (combination.id === combinationId ? updater(combination) : combination)))
@@ -595,11 +649,11 @@ function App() {
     setCombinationModal((current) => (current ? { ...current, draft: updater(current.draft) } : current))
   }
 
-  const openCreateModal = () => {
+  const openCreateModal = (groupId = groups[0]?.id ?? defaultSeed.groups[0].id) => {
     const cachedDraft = loadCombinationDraftCache()
-    const baseDraft = createBlankCombination(settings.luckLevels)
+    const baseDraft = createBlankCombination(settings.luckLevels, groupId)
     const nextModal =
-      cachedDraft?.mode === 'create'
+      cachedDraft?.mode === 'create' && groups.some((group) => group.id === cachedDraft.draft.groupId)
         ? {
             mode: 'create' as const,
             draft: cachedDraft.draft,
@@ -794,8 +848,9 @@ function App() {
     try {
       const imported = await importCombinations(file)
       startTransition(() => {
-        setCombinations(syncCombinationsToLuckLevels(imported, settings.luckLevels))
-        setNotice(`已导入 ${imported.length} 个组合。`)
+        setGroups(imported.groups)
+        setCombinations(syncCombinationsToLuckLevels(imported.combinations, settings.luckLevels))
+        setNotice(`已导入 ${imported.combinations.length} 个组合。`)
       })
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '导入失败，请检查 JSON 文件格式。')
@@ -803,6 +858,10 @@ function App() {
       event.target.value = ''
     }
   }
+
+  const modalGroup = combinationModal ? getGroupById(combinationModal.draft.groupId) : groups[0] ?? defaultSeed.groups[0]
+  const modalUnit = modalGroup?.baseUnit ?? 'base'
+  const modalUnitScale = getAmountUnitScale(modalUnit)
 
   return (
     <main className="app-shell">
@@ -842,14 +901,22 @@ function App() {
                 return
               }
 
-              setCombinations(createExamples(settings.luckLevels))
+              const nextSeed = createExampleSeed(settings.luckLevels)
+              setGroups(nextSeed.groups)
+              setCombinations(nextSeed.combinations)
             }}
           >
             重置示例
           </button>
         </div>
         <div className="toolbar-group">
-          <button className="secondary-button" onClick={() => exportCombinations(combinations)}>
+          <button
+            className="secondary-button"
+            onClick={() => setGroups((current) => [...current, createGroup(`分组 ${current.length + 1}`)])}
+          >
+            新增分组
+          </button>
+          <button className="secondary-button" onClick={() => exportCombinations(groups, combinations)}>
             导出 JSON
           </button>
           <button className="secondary-button" onClick={() => fileInputRef.current?.click()}>
@@ -947,6 +1014,7 @@ function App() {
           <table className="comparison-table">
             <thead>
               <tr>
+                <th>分组</th>
                 <th>组合</th>
                 <th>启用</th>
                 <th>成本</th>
@@ -961,15 +1029,16 @@ function App() {
             <tbody>
               {results.map(({ combination, result }) => (
                 <tr key={combination.id} className={!result.valid ? 'is-invalid' : combination.enabled ? '' : 'is-disabled'}>
+                  <td>{getGroupById(combination.groupId).name}</td>
                   <td>{combination.name}</td>
                   <td>{combination.enabled ? '启用' : '停用'}</td>
-                  <td>{formatCurrency(combination.cost)}</td>
+                  <td>{formatGroupedCurrency(combination.cost, combination.groupId)}</td>
                   <td>{getCardLevelLabel(combination.cardLevel)}</td>
                   <td>{combination.scratchCount}</td>
-                  <td className={result.expectedGross >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.expectedGross) : '待修正'}</td>
-                  <td className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.expectedNet) : '待修正'}</td>
+                  <td className={result.expectedGross >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedGross, combination.groupId) : '待修正'}</td>
+                  <td className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedNet, combination.groupId) : '待修正'}</td>
                   <td className={result.roi >= 0 ? 'positive' : 'negative'}>{result.valid ? formatPercent(result.roi) : '待修正'}</td>
-                  <td>{result.valid ? formatCurrency(result.maxReward) : '待修正'}</td>
+                  <td>{result.valid ? formatGroupedCurrency(result.maxReward, combination.groupId) : '待修正'}</td>
                 </tr>
               ))}
             </tbody>
@@ -977,9 +1046,86 @@ function App() {
         </div>
       </section>
 
-      <section className="cards-grid">
-        {results.map(({ combination, result }) => (
-          <article key={combination.id} className={`combo-card ${combination.enabled ? '' : 'is-disabled'}`}>
+      <section className="group-sections">
+        {groups.map((group) => {
+          const groupResults = results.filter(({ combination }) => combination.groupId === group.id)
+          const activeGroupCount = groupResults.filter(({ combination }) => combination.enabled).length
+          const validGroupCount = groupResults.filter(({ result }) => result.valid).length
+          const isCollapsed = collapsedGroupIds.includes(group.id)
+
+          return (
+            <section key={group.id} className={`group-section ${isCollapsed ? 'is-collapsed' : ''}`}>
+              <div className="group-section-header">
+                <div className="group-section-copy">
+                  <input
+                    className="group-name-input"
+                    value={group.name}
+                    onChange={(event) =>
+                      setGroups((current) => current.map((entry) => (entry.id === group.id ? { ...entry, name: event.target.value } : entry)))
+                    }
+                  />
+                  <p>该分组内的金额输入和结果显示默认按 {getAmountUnitLabel(group.baseUnit)} 单位处理。</p>
+                  <div className="group-summary-chips">
+                    <span className="chip">{groupResults.length} 个组合</span>
+                    <span className="chip">{activeGroupCount} 个启用</span>
+                    <span className="chip">{validGroupCount} 个可计算</span>
+                  </div>
+                </div>
+                <div className="group-section-actions">
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
+                      setCollapsedGroupIds((current) =>
+                        current.includes(group.id)
+                          ? current.filter((entry) => entry !== group.id)
+                          : [...current, group.id],
+                      )
+                    }
+                  >
+                    {isCollapsed ? '展开分组' : '收起分组'}
+                  </button>
+                  <label className="group-unit-field">
+                    <span>基础单位</span>
+                    <select
+                      value={group.baseUnit}
+                      onChange={(event) =>
+                        setGroups((current) =>
+                          current.map((entry) =>
+                            entry.id === group.id
+                              ? { ...entry, baseUnit: event.target.value as AmountUnit }
+                              : entry,
+                          ),
+                        )
+                      }
+                    >
+                      <option value="base">基础值</option>
+                      <option value="K">K</option>
+                      <option value="M">M</option>
+                      <option value="B">B</option>
+                      <option value="T">T</option>
+                    </select>
+                  </label>
+                  <button className="secondary-button" onClick={() => openCreateModal(group.id)}>
+                    新增组合
+                  </button>
+                  <button
+                    className="text-button danger"
+                    onClick={() => {
+                      if (groups.length <= 1 || groupResults.length > 0) {
+                        return
+                      }
+                      setGroups((current) => current.filter((entry) => entry.id !== group.id))
+                    }}
+                    disabled={groups.length <= 1 || groupResults.length > 0}
+                  >
+                    删除分组
+                  </button>
+                </div>
+              </div>
+
+              {!isCollapsed ? <div className="cards-grid group-cards-grid">
+                {groupResults.map(({ combination, result }) => (
+                  <article key={combination.id} className={`combo-card ${combination.enabled ? '' : 'is-disabled'}`}>
             <div className="combo-summary">
               <div className="summary-main">
                 <div className="summary-heading">
@@ -1030,15 +1176,15 @@ function App() {
                 <div className="summary-metrics">
                   <article>
                     <span>成本</span>
-                    <strong>{formatCurrency(combination.cost)}</strong>
+                    <strong>{formatGroupedCurrency(combination.cost, combination.groupId)}</strong>
                   </article>
                   <article>
                     <span>单次最高结果</span>
-                    <strong className={result.maxReward >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.maxReward) : '待修正'}</strong>
+                    <strong className={result.maxReward >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.maxReward, combination.groupId) : '待修正'}</strong>
                   </article>
                   <article>
                     <span>期望净收益</span>
-                    <strong className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.expectedNet) : '待修正'}</strong>
+                    <strong className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedNet, combination.groupId) : '待修正'}</strong>
                   </article>
                   <article>
                     <span>ROI</span>
@@ -1048,7 +1194,7 @@ function App() {
                     <>
                       <article>
                         <span>手开期望净收益</span>
-                        <strong className={result.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrency(result.manualOpenResult.expectedNet)}</strong>
+                        <strong className={result.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatGroupedCurrency(result.manualOpenResult.expectedNet, combination.groupId)}</strong>
                       </article>
                       <article>
                         <span>手开 ROI</span>
@@ -1082,13 +1228,17 @@ function App() {
               </div>
             </div>
           </article>
-        ))}
-        <button className="combo-card combo-card-add" onClick={openCreateModal} aria-label="新增组合">
-          <span className="add-card-plus">
-            <AddCombinationIcon />
-          </span>
-          <span className="add-card-text">新增组合</span>
-        </button>
+                ))}
+                <button className="combo-card combo-card-add" onClick={() => openCreateModal(group.id)} aria-label="新增组合">
+                  <span className="add-card-plus">
+                    <AddCombinationIcon />
+                  </span>
+                  <span className="add-card-text">新增组合</span>
+                </button>
+              </div> : null}
+            </section>
+          )
+        })}
       </section>
 
       {combinationModal ? (
@@ -1120,10 +1270,35 @@ function App() {
                   <input value={combinationModal.draft.name} onChange={(event) => updateDraftCombination((current) => ({ ...current, name: event.target.value }))} />
                 </label>
                 <label>
+                  <span>所属分组</span>
+                  <select
+                    value={combinationModal.draft.groupId}
+                    onChange={(event) =>
+                      updateDraftCombination((current) => ({
+                        ...current,
+                        groupId: event.target.value,
+                      }))
+                    }
+                  >
+                    {groups.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.name} · {getAmountUnitLabel(group.baseUnit)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
                   <span>购卡成本</span>
                   <div className="money-input-stack">
-                    <input type="number" min="0" step="0.01" value={combinationModal.draft.cost} onWheel={preventWheelValueChange} onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) }))} />
-                    <small className="money-input-hint">{formatAmountInputHint(combinationModal.draft.cost)}</small>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={combinationModal.draft.cost / modalUnitScale}
+                      onWheel={preventWheelValueChange}
+                      onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) * modalUnitScale }))}
+                    />
+                    <small className="money-input-hint">{formatAmountInputHintByUnit(combinationModal.draft.cost / modalUnitScale, modalUnit)}</small>
                   </div>
                 </label>
                 <label>
@@ -1227,7 +1402,7 @@ function App() {
                 <div className="section-header subtle-header">
                   <div>
                     <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。裸数字统一按百分比解释，例如 42.2 表示 42.2%，0.1 表示 0.1%。</p>
-                    <p className="money-unit-note">金额输入会实时显示单位提示：K=千，M=百万，B=十亿，T=万亿。</p>
+                    <p className="money-unit-note">当前分组“{modalGroup.name}”按 {getAmountUnitLabel(modalUnit)} 单位输入金额。</p>
                     <p className="money-unit-note">符号触发阈值留空时，默认沿用组合里各档位的“相同图案数量”；填写正整数后，该符号达到这个数量就整体触发一次，并且不受重复上限限制。</p>
                   </div>
                   <button
@@ -1373,7 +1548,7 @@ function App() {
                       {combinationModal.draft.tiers.map((tier) => {
                         const rewardEntry = symbol.rewards.find((entry) => entry.tierId === tier.id)
                         const rewardInputKey = `${symbol.id}:${tier.id}:reward`
-                        const rewardInputValue = draftInputValues[rewardInputKey] ?? String(rewardEntry?.reward ?? 0)
+                        const rewardInputValue = draftInputValues[rewardInputKey] ?? String((rewardEntry?.reward ?? 0) / modalUnitScale)
 
                         return (
                           <div key={`${symbol.id}-${tier.id}`} className="money-input-stack money-input-cell">
@@ -1406,7 +1581,7 @@ function App() {
 
                                     return {
                                       ...entry,
-                                      rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: parsedValue } : reward),
+                                      rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: parsedValue * modalUnitScale } : reward),
                                     }
                                   }),
                                 }))
@@ -1421,7 +1596,7 @@ function App() {
                                 const parsedValue = Number(rawValue)
                                 const nextValue = isTransientNumberInput(rawValue) || !Number.isFinite(parsedValue)
                                   ? fallbackValue
-                                  : parsedValue
+                                : parsedValue * modalUnitScale
 
                                 setDraftInputValues((current) => {
                                   const nextInputs = { ...current }
@@ -1444,7 +1619,7 @@ function App() {
                                 }))
                               }}
                             />
-                            <small className="money-input-hint">{formatAmountInputHint(rewardInputValue)}</small>
+                            <small className="money-input-hint">{formatAmountInputHintByUnit(rewardInputValue, modalUnit)}</small>
                           </div>
                         )
                       })}
@@ -1498,11 +1673,11 @@ function App() {
                       <div className="result-grid">
                         <article>
                           <span>期望奖惩</span>
-                          <strong className={draftResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrency(draftResult.expectedGross)}</strong>
+                          <strong className={draftResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(draftResult.expectedGross, modalUnit)}</strong>
                         </article>
                         <article>
                           <span>期望净收益</span>
-                          <strong className={draftResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrency(draftResult.expectedNet)}</strong>
+                          <strong className={draftResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(draftResult.expectedNet, modalUnit)}</strong>
                         </article>
                         <article>
                           <span>ROI</span>
@@ -1510,7 +1685,7 @@ function App() {
                         </article>
                         <article>
                           <span>最高单次结果</span>
-                          <strong>{formatCurrency(draftResult.maxReward)}</strong>
+                          <strong>{formatCurrencyByUnit(draftResult.maxReward, modalUnit)}</strong>
                         </article>
                       </div>
 
@@ -1525,11 +1700,11 @@ function App() {
                           <div className="result-grid manual-result-grid">
                             <article>
                               <span>手开期望奖惩</span>
-                              <strong className={draftResult.manualOpenResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrency(draftResult.manualOpenResult.expectedGross)}</strong>
+                              <strong className={draftResult.manualOpenResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(draftResult.manualOpenResult.expectedGross, modalUnit)}</strong>
                             </article>
                             <article>
                               <span>手开期望净收益</span>
-                              <strong className={draftResult.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrency(draftResult.manualOpenResult.expectedNet)}</strong>
+                              <strong className={draftResult.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(draftResult.manualOpenResult.expectedNet, modalUnit)}</strong>
                             </article>
                             <article>
                               <span>手开 ROI</span>
@@ -1537,7 +1712,7 @@ function App() {
                             </article>
                             <article>
                               <span>手开最高结果</span>
-                              <strong>{formatCurrency(draftResult.manualOpenResult.maxReward)}</strong>
+                              <strong>{formatCurrencyByUnit(draftResult.manualOpenResult.maxReward, modalUnit)}</strong>
                             </article>
                           </div>
                         </>
@@ -1550,7 +1725,7 @@ function App() {
                             {draftResult.ruleSummaries.map((summary) => (
                               <li key={summary.ruleId}>
                                 <span>{summary.label}</span>
-                                <strong>{formatCurrency(summary.expectedContribution)}</strong>
+                                <strong>{formatCurrencyByUnit(summary.expectedContribution, modalUnit)}</strong>
                               </li>
                             ))}
                           </ul>
@@ -1563,7 +1738,7 @@ function App() {
                           <ul className="detail-list">
                             {visiblePayoutDistribution.map((bucket) => (
                               <li key={`${combinationModal.draft.id}-${bucket.reward}`}>
-                                <span>{formatCurrency(bucket.reward)}</span>
+                                <span>{formatCurrencyByUnit(bucket.reward, modalUnit)}</span>
                                 <strong>{formatPercent(bucket.probability)}</strong>
                               </li>
                             ))}
@@ -1578,7 +1753,7 @@ function App() {
                             <ul className="detail-list">
                               {visibleManualOpenDistribution.map((bucket) => (
                                 <li key={`${combinationModal.draft.id}-manual-${bucket.reward}`}>
-                                  <span>{formatCurrency(bucket.reward)}</span>
+                                  <span>{formatCurrencyByUnit(bucket.reward, modalUnit)}</span>
                                   <strong>{formatPercent(bucket.probability)}</strong>
                                 </li>
                               ))}

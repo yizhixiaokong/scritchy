@@ -1,5 +1,5 @@
 import { applyCardLevelToReward } from './gameConfig'
-import type { CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig } from '../types'
+import type { AmountUnit, CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig } from '../types'
 
 const EPSILON = 1e-12
 const MAX_STATE_COUNT = 250000
@@ -7,6 +7,18 @@ const MAX_STATE_COUNT = 250000
 type CalculationOptions = {
   luckLevel: number
   rewardMultiplierPercent: number
+}
+
+const AMOUNT_UNIT_SCALE_MAP: Record<AmountUnit, number> = {
+  base: 1,
+  K: 1_000,
+  M: 1_000_000,
+  B: 1_000_000_000,
+  T: 1_000_000_000_000,
+}
+
+export function getAmountUnitScale(unit: AmountUnit) {
+  return AMOUNT_UNIT_SCALE_MAP[unit]
 }
 
 export function formatPercent(value: number) {
@@ -53,6 +65,24 @@ export function formatCurrency(value: number) {
   return compactCurrency === fullCurrency
     ? fullCurrency
     : `${fullCurrency} (${compactCurrency})`
+}
+
+export function formatCurrencyByUnit(value: number, unit: AmountUnit) {
+  if (unit === 'base') {
+    return formatCurrency(value)
+  }
+
+  const scale = getAmountUnitScale(unit)
+  const scaledValue = value / scale
+  const sign = scaledValue < 0 ? '-' : ''
+  const absoluteScaledValue = Math.abs(scaledValue)
+  const fractionDigits = absoluteScaledValue >= 100 ? 0 : absoluteScaledValue >= 10 ? 1 : 2
+  const shortValue = `${sign}$${trimTrailingZeros(absoluteScaledValue.toFixed(fractionDigits))}${unit}`
+  const compactValue = formatCompactCurrency(value)
+
+  return compactValue === shortValue
+    ? shortValue
+    : `${shortValue} (${compactValue})`
 }
 
 export function parseProbabilityInput(input: string): number | null {

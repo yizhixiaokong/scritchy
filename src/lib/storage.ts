@@ -5,13 +5,15 @@ import {
   DEFAULT_LUCK_LEVELS,
   normalizeLuckLevels,
 } from './gameConfig'
-import type { AppSettings, CombinationConfig, LuckProbabilityMap, MatchTier, SymbolReward } from '../types'
+import type { AmountUnit, AppSettings, CombinationConfig, CombinationGroup, LuckProbabilityMap, MatchTier, SymbolReward } from '../types'
 
 const STORAGE_KEY = 'scritchy-combinations'
+const GROUPS_STORAGE_KEY = 'scritchy-groups'
 const SETTINGS_STORAGE_KEY = 'scritchy-settings'
 const DATABASE_NAME = 'scritchy-db'
 const DATABASE_VERSION = 1
 const APP_STORE = 'app-state'
+const DEFAULT_GROUP_ID = 'group-default'
 
 type LegacyPrizeRule = {
   id: string
@@ -32,6 +34,7 @@ type LegacySymbolConfig = {
 
 type LegacyCombinationConfig = {
   id: string
+  groupId?: string
   name: string
   enabled?: boolean
   cost: number
@@ -42,12 +45,43 @@ type LegacyCombinationConfig = {
   rules?: LegacyPrizeRule[]
 }
 
+type LegacyCombinationGroup = {
+  id: string
+  name?: string
+  baseUnit?: AmountUnit
+}
+
+type ImportPayload = {
+  groups?: LegacyCombinationGroup[]
+  combinations?: LegacyCombinationConfig[]
+}
+
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
 }
 
 function createDefaultProbabilityMap(probabilityInput = '0') {
   return Object.fromEntries(DEFAULT_LUCK_LEVELS.map((level) => [String(level), probabilityInput]))
+}
+
+function normalizeAmountUnit(baseUnit?: AmountUnit) {
+  return baseUnit === 'K' || baseUnit === 'M' || baseUnit === 'B' || baseUnit === 'T' ? baseUnit : 'base'
+}
+
+function createDefaultGroup(): CombinationGroup {
+  return {
+    id: DEFAULT_GROUP_ID,
+    name: '分组 1',
+    baseUnit: 'base',
+  }
+}
+
+function normalizeGroup(group: LegacyCombinationGroup, fallbackName: string): CombinationGroup {
+  return {
+    id: group.id || createId('group'),
+    name: group.name?.trim() || fallbackName,
+    baseUnit: normalizeAmountUnit(group.baseUnit),
+  }
 }
 
 function normalizeProbabilityMap(symbol: LegacySymbolConfig) {
@@ -91,7 +125,7 @@ function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], 
   }))
 }
 
-function normalizeCombination(combination: LegacyCombinationConfig): CombinationConfig {
+function normalizeCombination(combination: LegacyCombinationConfig, fallbackGroupId: string): CombinationConfig {
   const legacyRules = Array.isArray(combination.rules) ? combination.rules : []
   const tiers = Array.isArray(combination.tiers) && combination.tiers.length > 0
     ? combination.tiers
@@ -103,6 +137,7 @@ function normalizeCombination(combination: LegacyCombinationConfig): Combination
 
   return {
     id: combination.id,
+    groupId: combination.groupId || fallbackGroupId,
     name: combination.name,
     enabled: typeof combination.enabled === 'boolean' ? combination.enabled : true,
     cost: combination.cost,
@@ -120,6 +155,14 @@ function normalizeCombination(combination: LegacyCombinationConfig): Combination
       rewards: normalizeSymbolRewards(symbol, fallbackTiers, legacyRules),
     })),
   }
+}
+
+function normalizeGroups(groups?: LegacyCombinationGroup[]) {
+  if (!Array.isArray(groups) || groups.length === 0) {
+    return [createDefaultGroup()]
+  }
+
+  return groups.map((group, index) => normalizeGroup(group, `分组 ${index + 1}`))
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -186,12 +229,22 @@ function loadLegacyCombinations(): CombinationConfig[] | null {
     }
 
     const parsed = JSON.parse(raw)
+    const defaultGroup = createDefaultGroup()
     return Array.isArray(parsed)
-      ? parsed.map((combination) => normalizeCombination(combination as LegacyCombinationConfig))
+      ? parsed.map((combination) => normalizeCombination(combination as LegacyCombinationConfig, defaultGroup.id))
       : null
   } catch {
     return null
   }
+}
+
+async function loadLegacyGroups(): Promise<CombinationGroup[] | null> {
+  const stored = await readFromStore<CombinationGroup[]>(GROUPS_STORAGE_KEY)
+  if (stored && stored.length > 0) {
+    return stored.map((group, index) => normalizeGroup(group, `分组 ${index + 1}`))
+  }
+
+  return null
 }
 
 function loadLegacySettings(): AppSettings {
@@ -233,9 +286,11 @@ function loadLegacySettings(): AppSettings {
 }
 
 export async function loadStoredCombinations(): Promise<CombinationConfig[] | null> {
+  const groups = await loadStoredGroups()
+  const fallbackGroupId = groups[0]?.id ?? createDefaultGroup().id
   const stored = await readFromStore<CombinationConfig[]>(STORAGE_KEY)
   if (stored) {
-    return stored.map((combination) => normalizeCombination(combination as LegacyCombinationConfig))
+    return stored.map((combination) => normalizeCombination(combination as LegacyCombinationConfig, fallbackGroupId))
   }
 
   const legacy = loadLegacyCombinations()
@@ -249,6 +304,15 @@ export async function loadStoredCombinations(): Promise<CombinationConfig[] | nu
 
 export function saveStoredCombinations(combinations: CombinationConfig[]) {
   return writeToStore(STORAGE_KEY, combinations)
+}
+
+export async function loadStoredGroups(): Promise<CombinationGroup[]> {
+  const stored = await loadLegacyGroups()
+  return stored ?? [createDefaultGroup()]
+}
+
+export function saveStoredGroups(groups: CombinationGroup[]) {
+  return writeToStore(GROUPS_STORAGE_KEY, groups)
 }
 
 export async function loadStoredSettings(): Promise<AppSettings> {
@@ -280,8 +344,8 @@ export function saveStoredSettings(settings: AppSettings) {
   return writeToStore(SETTINGS_STORAGE_KEY, settings)
 }
 
-export function exportCombinations(combinations: CombinationConfig[]) {
-  const blob = new Blob([JSON.stringify(combinations, null, 2)], {
+export function exportCombinations(groups: CombinationGroup[], combinations: CombinationConfig[]) {
+  const blob = new Blob([JSON.stringify({ groups, combinations }, null, 2)], {
     type: 'application/json',
   })
 
@@ -293,11 +357,25 @@ export function exportCombinations(combinations: CombinationConfig[]) {
   URL.revokeObjectURL(url)
 }
 
-export async function importCombinations(file: File): Promise<CombinationConfig[]> {
+export async function importCombinations(file: File): Promise<{ groups: CombinationGroup[]; combinations: CombinationConfig[] }> {
   const text = await file.text()
   const parsed = JSON.parse(text)
-  if (!Array.isArray(parsed)) {
-    throw new Error('导入文件必须是组合数组。')
+  if (Array.isArray(parsed)) {
+    const defaultGroup = createDefaultGroup()
+    return {
+      groups: [defaultGroup],
+      combinations: parsed.map((combination) => normalizeCombination(combination as LegacyCombinationConfig, defaultGroup.id)),
+    }
   }
-  return parsed.map((combination) => normalizeCombination(combination as LegacyCombinationConfig))
+
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as ImportPayload).combinations)) {
+    throw new Error('导入文件必须是组合数组，或包含 groups / combinations 的对象。')
+  }
+
+  const normalizedGroups = normalizeGroups((parsed as ImportPayload).groups)
+  const fallbackGroupId = normalizedGroups[0].id
+  return {
+    groups: normalizedGroups,
+    combinations: (parsed as ImportPayload).combinations!.map((combination) => normalizeCombination(combination, fallbackGroupId)),
+  }
 }
