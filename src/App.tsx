@@ -719,6 +719,24 @@ function App() {
     setEditingLuckLevel((current) => shiftLuckLevel(settings.luckLevels, current, delta))
   }
 
+  const resetRunProgress = () => {
+    const confirmed = window.confirm('确定重开吗？这会把全局运气等级和所有组合的卡面等级重置为 0，但不会修改等级上限或其他配置。')
+    if (!confirmed) {
+      return
+    }
+
+    setSettings((current) => ({
+      ...current,
+      luckLevel: 0,
+    }))
+    setCombinations((current) =>
+      current.map((combination) => ({
+        ...combination,
+        cardLevel: 0,
+      })),
+    )
+  }
+
   const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) {
@@ -854,6 +872,11 @@ function App() {
             />
             <button className="secondary-button small" onClick={() => shiftGlobalMultiplier(5)}>
               +5%
+            </button>
+          </div>
+          <div className="level-actions">
+            <button className="secondary-button small" onClick={resetRunProgress}>
+              重开
             </button>
           </div>
           <small>倍率只放大奖惩，不影响成本。例如 45 表示所有奖惩额外增加 45%。</small>
