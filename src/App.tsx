@@ -4,10 +4,9 @@ import {
   DEFAULT_CARD_LEVEL,
   DEFAULT_LUCK_LEVEL,
   DEFAULT_LUCK_LEVELS,
-  createDefaultCardLevelRules,
-  getCardLevelRewardPercent,
+  getCardLevelLabel,
+  getCardLevelMultiplier,
   getLuckLevelLabel,
-  normalizeCardLevelRules,
 } from './lib/gameConfig'
 import { calculateCombination, formatCurrency, formatPercent } from './lib/scratcher'
 import {
@@ -22,6 +21,21 @@ import type { AppSettings, CalculationResult, CombinationConfig, LuckProbability
 
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
+}
+
+function ChevronIcon({ direction }: { direction: 'left' | 'right' }) {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" className="chevron-icon">
+      <path
+        d={direction === 'left' ? 'M12.5 4.5 7 10l5.5 5.5' : 'M7.5 4.5 13 10l-5.5 5.5'}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
 }
 
 function createTier(matchCount: number): MatchTier {
@@ -53,30 +67,32 @@ function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
   const baseTiers = [createTier(1), createTier(2), createTier(3)]
   const teamTiers = [createTier(2), createTier(3)]
 
-  const apple = createSymbol('苹果', createProbabilityMap(luckLevels, '38', { 1: '34', 2: '36', 4: '40', 5: '42' }), baseTiers, [2, 8, 40])
-  const star = createSymbol('星星', createProbabilityMap(luckLevels, '34', { 1: '36', 2: '35', 4: '33', 5: '32' }), baseTiers, [-1, 12, 55])
-  const bell = createSymbol('铃铛', createProbabilityMap(luckLevels, '28', { 1: '30', 2: '29', 4: '27', 5: '26' }), baseTiers, [0, 16, 60])
+  const apple = createSymbol('苹果', createProbabilityMap(luckLevels, '38', { 0: '34', 1: '36', 3: '40', 4: '42' }), baseTiers, [2, 8, 40])
+  const star = createSymbol('星星', createProbabilityMap(luckLevels, '34', { 0: '36', 1: '35', 3: '33', 4: '32' }), baseTiers, [-1, 12, 55])
+  const bell = createSymbol('铃铛', createProbabilityMap(luckLevels, '28', { 0: '30', 1: '29', 3: '27', 4: '26' }), baseTiers, [0, 16, 60])
 
-  const coin = createSymbol('金币', createProbabilityMap(luckLevels, '42.2', { 1: '39', 2: '40.6', 4: '43.8', 5: '45.4' }), teamTiers, [6, 18])
-  const clover = createSymbol('四叶草', createProbabilityMap(luckLevels, '32.8', { 1: '35', 2: '33.9', 4: '31.7', 5: '30.6' }), teamTiers, [9, 28])
-  const crown = createSymbol('皇冠', createProbabilityMap(luckLevels, '25', { 1: '26', 2: '25.5', 4: '24.5', 5: '24' }), teamTiers, [-4, 66])
+  const coin = createSymbol('金币', createProbabilityMap(luckLevels, '42.2', { 0: '39', 1: '40.6', 3: '43.8', 4: '45.4' }), teamTiers, [6, 18])
+  const clover = createSymbol('四叶草', createProbabilityMap(luckLevels, '32.8', { 0: '35', 1: '33.9', 3: '31.7', 4: '30.6' }), teamTiers, [9, 28])
+  const crown = createSymbol('皇冠', createProbabilityMap(luckLevels, '25', { 0: '26', 1: '25.5', 3: '24.5', 4: '24' }), teamTiers, [-4, 66])
 
   return [
     {
       id: createId('combo'),
       name: '三格基础卡',
+      enabled: true,
       cost: 8,
       scratchCount: 3,
-      cardLevel: 1,
+      cardLevel: 0,
       tiers: baseTiers,
       symbols: [apple, star, bell],
     },
     {
       id: createId('combo'),
       name: '六格组队卡',
+      enabled: true,
       cost: 20,
       scratchCount: 6,
-      cardLevel: 2,
+      cardLevel: 1,
       tiers: teamTiers,
       symbols: [coin, clover, crown],
     },
@@ -84,14 +100,15 @@ function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
 }
 
 function createBlankCombination(luckLevels: number[]): CombinationConfig {
-  const tiers = [createTier(2), createTier(3)]
-  const apple = createSymbol('苹果', createProbabilityMap(luckLevels, '40'), tiers, [10, 25])
-  const star = createSymbol('星星', createProbabilityMap(luckLevels, '35'), tiers, [6, 18])
-  const diamond = createSymbol('钻石', createProbabilityMap(luckLevels, '25'), tiers, [-3, 40])
+  const tiers = [createTier(2)]
+  const apple = createSymbol('苹果', createProbabilityMap(luckLevels, '40'), tiers, [10])
+  const star = createSymbol('星星', createProbabilityMap(luckLevels, '35'), tiers, [6])
+  const diamond = createSymbol('钻石', createProbabilityMap(luckLevels, '25'), tiers, [-3])
 
   return {
     id: createId('combo'),
     name: '新组合',
+    enabled: true,
     cost: 10,
     scratchCount: 4,
     cardLevel: DEFAULT_CARD_LEVEL,
@@ -153,21 +170,42 @@ function syncCombinationsToLuckLevels(combinations: CombinationConfig[], luckLev
   }))
 }
 
+function shiftProbabilityMap(probabilityByLuck: LuckProbabilityMap, delta: number) {
+  return Object.fromEntries(
+    Object.entries(probabilityByLuck).map(([level, value]) => [String(Number(level) + delta), value]),
+  )
+}
+
+function migrateLuckLevelsToZeroBase(combinations: CombinationConfig[], settings: AppSettings) {
+  const minimumLuckLevel = settings.luckLevels[0]
+
+  if (minimumLuckLevel !== 1) {
+    return { combinations, settings }
+  }
+
+  const nextLuckLevels = settings.luckLevels.map((level) => level - 1)
+  const nextCombinations = combinations.map((combination) => ({
+    ...combination,
+    symbols: combination.symbols.map((symbol) => ({
+      ...symbol,
+      probabilityByLuck: shiftProbabilityMap(symbol.probabilityByLuck, -1),
+    })),
+  }))
+
+  return {
+    combinations: nextCombinations,
+    settings: {
+      ...settings,
+      luckLevels: nextLuckLevels,
+      luckLevel: Math.max(0, settings.luckLevel - 1),
+    },
+  }
+}
+
 function shiftLuckLevel(luckLevels: number[], currentLevel: number, delta: -1 | 1) {
   const currentIndex = Math.max(0, luckLevels.indexOf(currentLevel))
   const nextIndex = Math.min(luckLevels.length - 1, Math.max(0, currentIndex + delta))
   return luckLevels[nextIndex]
-}
-
-function getMaxCardLevel(combinations: CombinationConfig[]) {
-  return combinations.reduce((maxLevel, combination) => Math.max(maxLevel, combination.cardLevel), DEFAULT_CARD_LEVEL)
-}
-
-function syncCombinationsToCardLevelRules(combinations: CombinationConfig[], maxCardLevel: number) {
-  return combinations.map((combination) => ({
-    ...combination,
-    cardLevel: Math.min(Math.max(combination.cardLevel, DEFAULT_CARD_LEVEL), maxCardLevel),
-  }))
 }
 
 function buildSymbolRowTemplate(tierCount: number) {
@@ -179,9 +217,109 @@ type ComboBadge = {
   tone: 'neutral' | 'good' | 'warn' | 'bad'
 }
 
+type CombinationModalState = {
+  mode: 'create' | 'edit'
+  draft: CombinationConfig
+  combinationId?: string
+}
+
+type DraftInputMap = Record<string, string>
+
+type CombinationDraftCache = {
+  mode: 'create' | 'edit'
+  draft: CombinationConfig
+  combinationId?: string
+  editingLuckLevel: number
+  draftInputValues: DraftInputMap
+  savedAt: number
+}
+
+const COMBINATION_DRAFT_CACHE_KEY = 'scritchy:combination-draft-cache'
+const COMBINATION_DRAFT_CACHE_TTL = 1000 * 60 * 10
+
+function copyCombinationForEditing(combination: CombinationConfig): CombinationConfig {
+  return {
+    ...combination,
+    tiers: combination.tiers.map((tier) => ({ ...tier })),
+    symbols: combination.symbols.map((symbol) => ({
+      ...symbol,
+      probabilityByLuck: { ...symbol.probabilityByLuck },
+      rewards: symbol.rewards.map((reward) => ({ ...reward })),
+    })),
+  }
+}
+
+function isTransientNumberInput(value: string) {
+  return value === '' || value === '-' || value === '.' || value === '-.'
+}
+
+function loadCombinationDraftCache() {
+  try {
+    const raw = window.sessionStorage.getItem(COMBINATION_DRAFT_CACHE_KEY)
+    if (!raw) {
+      return null
+    }
+
+    const parsed = JSON.parse(raw) as Partial<CombinationDraftCache>
+    if (
+      !parsed ||
+      (parsed.mode !== 'create' && parsed.mode !== 'edit') ||
+      !parsed.draft ||
+      typeof parsed.editingLuckLevel !== 'number' ||
+      typeof parsed.savedAt !== 'number'
+    ) {
+      window.sessionStorage.removeItem(COMBINATION_DRAFT_CACHE_KEY)
+      return null
+    }
+
+    if (Date.now() - parsed.savedAt > COMBINATION_DRAFT_CACHE_TTL) {
+      window.sessionStorage.removeItem(COMBINATION_DRAFT_CACHE_KEY)
+      return null
+    }
+
+    return {
+      mode: parsed.mode,
+      draft: parsed.draft,
+      combinationId: parsed.combinationId,
+      editingLuckLevel: parsed.editingLuckLevel,
+      draftInputValues:
+        parsed.draftInputValues && typeof parsed.draftInputValues === 'object'
+          ? parsed.draftInputValues
+          : {},
+      savedAt: parsed.savedAt,
+    } satisfies CombinationDraftCache
+  } catch {
+    window.sessionStorage.removeItem(COMBINATION_DRAFT_CACHE_KEY)
+    return null
+  }
+}
+
+function saveCombinationDraftCache(cache: CombinationDraftCache) {
+  try {
+    window.sessionStorage.setItem(COMBINATION_DRAFT_CACHE_KEY, JSON.stringify(cache))
+  } catch {
+    // 忽略会话缓存写入失败，避免影响主流程。
+  }
+}
+
+function clearCombinationDraftCache() {
+  try {
+    window.sessionStorage.removeItem(COMBINATION_DRAFT_CACHE_KEY)
+  } catch {
+    // 忽略会话缓存清理失败，避免影响主流程。
+  }
+}
+
 function getCombinationBadges(combination: CombinationConfig, result: CalculationResult): ComboBadge[] {
+  const badges: ComboBadge[] = []
+
+  if (!combination.enabled) {
+    badges.push({ label: '已停用', tone: 'neutral' })
+  }
+
   if (!result.valid) {
-    return [{ label: '待校验', tone: 'warn' }]
+    badges.push({ label: '待校验', tone: 'warn' })
+    return badges
   }
 
   const hasPenalty = combination.symbols.some((symbol) => symbol.rewards.some((rewardEntry) => rewardEntry.reward < 0))
@@ -204,7 +342,7 @@ function getCombinationBadges(combination: CombinationConfig, result: Calculatio
     riskTone = 'warn'
   }
 
-  const badges: ComboBadge[] = [{ label: riskLabel, tone: riskTone }]
+  badges.push({ label: riskLabel, tone: riskTone })
   badges.push({
     label: result.expectedNet >= 0 ? '正期望' : '负期望',
     tone: result.expectedNet >= 0 ? 'good' : 'bad',
@@ -225,11 +363,11 @@ function App() {
   const [settings, setSettings] = useState<AppSettings>({
     luckLevel: DEFAULT_LUCK_LEVEL,
     luckLevels: [...DEFAULT_LUCK_LEVELS],
-    cardLevelRules: createDefaultCardLevelRules(),
     rewardMultiplierPercent: 0,
   })
-  const [expandedCombinationId, setExpandedCombinationId] = useState<string | null>(null)
   const [editingLuckLevel, setEditingLuckLevel] = useState<number>(DEFAULT_LUCK_LEVEL)
+  const [combinationModal, setCombinationModal] = useState<CombinationModalState | null>(null)
+  const [draftInputValues, setDraftInputValues] = useState<DraftInputMap>({})
   const [hasHydrated, setHasHydrated] = useState(false)
 
   useEffect(() => {
@@ -245,15 +383,15 @@ function App() {
         return
       }
 
-      const nextCombinations = syncCombinationsToLuckLevels(storedCombinations ?? createExamples(storedSettings.luckLevels), storedSettings.luckLevels)
-      const nextSettings = {
-        ...storedSettings,
-        cardLevelRules: normalizeCardLevelRules(storedSettings.cardLevelRules, getMaxCardLevel(nextCombinations)),
-      }
+      const baseCombinations = syncCombinationsToLuckLevels(
+        storedCombinations ?? createExamples(storedSettings.luckLevels),
+        storedSettings.luckLevels,
+      )
+      const migrated = migrateLuckLevelsToZeroBase(baseCombinations, storedSettings)
 
-      setCombinations(nextCombinations)
-      setSettings(nextSettings)
-      setEditingLuckLevel(storedSettings.luckLevel)
+      setCombinations(migrated.combinations)
+      setSettings(migrated.settings)
+      setEditingLuckLevel(migrated.settings.luckLevel)
       setHasHydrated(true)
     }
 
@@ -281,36 +419,105 @@ function App() {
   }, [settings, hasHydrated])
 
   useEffect(() => {
-    if (combinations.length === 0) {
-      setExpandedCombinationId(null)
+    if (!combinationModal) {
       return
     }
 
-    setExpandedCombinationId((current) => {
-      if (current && combinations.some((combination) => combination.id === current)) {
-        return current
-      }
-
-      return null
+    saveCombinationDraftCache({
+      mode: combinationModal.mode,
+      draft: combinationModal.draft,
+      combinationId: combinationModal.combinationId,
+      editingLuckLevel,
+      draftInputValues,
+      savedAt: Date.now(),
     })
-  }, [combinations])
+  }, [combinationModal, editingLuckLevel, draftInputValues])
 
   const results = combinations.map((combination) => ({
     combination,
     result: calculateCombination(combination, {
       luckLevel: settings.luckLevel,
-      cardLevelRules: settings.cardLevelRules,
       rewardMultiplierPercent: settings.rewardMultiplierPercent,
     }),
   }))
 
-  const validResults = results.filter((entry) => entry.result.valid)
+  const activeResults = results.filter((entry) => entry.combination.enabled)
+  const validResults = activeResults.filter((entry) => entry.result.valid)
   const bestNet = [...validResults].sort((left, right) => right.result.expectedNet - left.result.expectedNet)[0]
   const bestRoi = [...validResults].sort((left, right) => right.result.roi - left.result.roi)[0]
-  const maxCardLevel = settings.cardLevelRules[settings.cardLevelRules.length - 1]?.level ?? DEFAULT_CARD_LEVEL
 
   const updateCombination = (combinationId: string, updater: (current: CombinationConfig) => CombinationConfig) => {
     setCombinations((current) => current.map((combination) => (combination.id === combinationId ? updater(combination) : combination)))
+  }
+
+  const updateDraftCombination = (updater: (current: CombinationConfig) => CombinationConfig) => {
+    setCombinationModal((current) => (current ? { ...current, draft: updater(current.draft) } : current))
+  }
+
+  const openCreateModal = () => {
+    const cachedDraft = loadCombinationDraftCache()
+    const nextModal =
+      cachedDraft?.mode === 'create'
+        ? {
+            mode: 'create' as const,
+            draft: cachedDraft.draft,
+          }
+        : {
+            mode: 'create' as const,
+            draft: createBlankCombination(settings.luckLevels),
+          }
+
+    setCombinationModal({
+      ...nextModal,
+    })
+    setDraftInputValues(cachedDraft?.mode === 'create' ? cachedDraft.draftInputValues : {})
+    setEditingLuckLevel(cachedDraft?.mode === 'create' ? cachedDraft.editingLuckLevel : settings.luckLevel)
+
+    if (cachedDraft?.mode === 'create') {
+      setNotice('已恢复刚才未保存的新增草稿。')
+    }
+  }
+
+  const openEditModal = (combination: CombinationConfig) => {
+    const cachedDraft = loadCombinationDraftCache()
+    const shouldRestore = cachedDraft?.mode === 'edit' && cachedDraft.combinationId === combination.id
+
+    setCombinationModal({
+      mode: 'edit',
+      combinationId: combination.id,
+      draft: shouldRestore ? cachedDraft.draft : copyCombinationForEditing(combination),
+    })
+    setDraftInputValues(shouldRestore ? cachedDraft.draftInputValues : {})
+    setEditingLuckLevel(shouldRestore ? cachedDraft.editingLuckLevel : settings.luckLevel)
+
+    if (shouldRestore) {
+      setNotice('已恢复刚才未保存的编辑草稿。')
+    }
+  }
+
+  const closeCombinationModal = () => {
+    setCombinationModal(null)
+    setDraftInputValues({})
+  }
+
+  const saveCombinationModal = () => {
+    if (!combinationModal) {
+      return
+    }
+
+    if (combinationModal.mode === 'create') {
+      setCombinations((current) => [...current, combinationModal.draft])
+    } else if (combinationModal.combinationId) {
+      setCombinations((current) =>
+        current.map((combination) =>
+          combination.id === combinationModal.combinationId ? combinationModal.draft : combination,
+        ),
+      )
+    }
+
+    setCombinationModal(null)
+    setDraftInputValues({})
+    clearCombinationDraftCache()
   }
 
   const shiftGlobalLuckLevel = (delta: -1 | 1) => {
@@ -356,35 +563,8 @@ function App() {
     }))
   }
 
-  const addCardLevelRule = () => {
-    setSettings((current) => ({
-      ...current,
-      cardLevelRules: normalizeCardLevelRules(current.cardLevelRules, current.cardLevelRules.length + 1),
-    }))
-  }
-
-  const removeCardLevelRule = () => {
-    if (settings.cardLevelRules.length <= 1) {
-      return
-    }
-
-    const nextCardLevelRules = settings.cardLevelRules.slice(0, -1)
-    const maxCardLevel = nextCardLevelRules[nextCardLevelRules.length - 1].level
-
-    setCombinations((current) => syncCombinationsToCardLevelRules(current, maxCardLevel))
-    setSettings((current) => ({
-      ...current,
-      cardLevelRules: nextCardLevelRules,
-    }))
-  }
-
-  const updateCardLevelRule = (level: number, rewardMultiplierPercent: number) => {
-    setSettings((current) => ({
-      ...current,
-      cardLevelRules: current.cardLevelRules.map((rule) =>
-        rule.level === level ? { ...rule, rewardMultiplierPercent } : rule,
-      ),
-    }))
+  const shiftEditingLuckLevel = (delta: -1 | 1) => {
+    setEditingLuckLevel((current) => shiftLuckLevel(settings.luckLevels, current, delta))
   }
 
   const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -396,15 +576,7 @@ function App() {
     try {
       const imported = await importCombinations(file)
       startTransition(() => {
-        const nextCombinations = syncCombinationsToLuckLevels(imported, settings.luckLevels)
-        const nextCardLevelRules = normalizeCardLevelRules(settings.cardLevelRules, getMaxCardLevel(nextCombinations))
-
-        setCombinations(nextCombinations)
-        setSettings((current) => ({
-          ...current,
-          cardLevelRules: nextCardLevelRules,
-        }))
-        setExpandedCombinationId(null)
+        setCombinations(syncCombinationsToLuckLevels(imported, settings.luckLevels))
         setNotice(`已导入 ${imported.length} 个组合。`)
       })
     } catch (error) {
@@ -424,8 +596,9 @@ function App() {
               className="secondary-button small stepper-button"
               onClick={() => shiftGlobalLuckLevel(-1)}
               disabled={settings.luckLevel === settings.luckLevels[0]}
+              aria-label="切换到更低的全局运气等级"
             >
-              ←
+              <ChevronIcon direction="left" />
             </button>
             <div className="luck-display" aria-live="polite">
               <strong>{getLuckLevelLabel(settings.luckLevel)}</strong>
@@ -439,8 +612,9 @@ function App() {
               className="secondary-button small stepper-button"
               onClick={() => shiftGlobalLuckLevel(1)}
               disabled={settings.luckLevel === settings.luckLevels[settings.luckLevels.length - 1]}
+              aria-label="切换到更高的全局运气等级"
             >
-              →
+              <ChevronIcon direction="right" />
             </button>
           </div>
           <div className="level-actions">
@@ -476,32 +650,6 @@ function App() {
           </div>
           <small>倍率只放大奖惩，不影响成本。例如 45 表示所有奖惩额外增加 45%。</small>
         </article>
-        <article className="global-control-card">
-          <span>卡面等级规则</span>
-          <div className="card-level-rule-list">
-            {settings.cardLevelRules.map((rule) => (
-              <label key={rule.level} className="card-level-rule-row">
-                <strong>Lv {rule.level}</strong>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={rule.rewardMultiplierPercent}
-                  onChange={(event) => updateCardLevelRule(rule.level, Number(event.target.value))}
-                />
-                <small>%</small>
-              </label>
-            ))}
-          </div>
-          <div className="level-actions">
-            <button className="secondary-button small" onClick={removeCardLevelRule} disabled={settings.cardLevelRules.length <= 1}>
-              删去最高卡面等级
-            </button>
-            <button className="secondary-button small" onClick={addCardLevelRule}>
-              新增卡面等级
-            </button>
-          </div>
-          <small>这里定义每个卡面等级对应的奖惩增幅，组合里的卡面等级会直接引用这套规则。</small>
-        </article>
       </section>
 
       <section className="hero-panel">
@@ -509,13 +657,13 @@ function App() {
           <span className="eyebrow">Scritchy</span>
           <h1>刮刮乐模拟器收益期望计算器</h1>
           <p className="hero-copy">
-            顶部控制全局运气等级和倍率；每个组合单独维护卡面等级。收益显示统一按当前全局运气等级、组合卡面等级和全局倍率计算，其中倍率只影响奖惩，不影响成本。
+            顶部控制全局运气等级和倍率；每个组合都可以单独启用、维护卡面等级，并切换正在编辑的运气等级。卡面等级从 0 开始，奖惩金额按 A(n)=round(base×1.3^n) 计算后，再叠加全局倍率。
           </p>
         </div>
         <div className="hero-stats">
           <article>
-            <span>组合数量</span>
-            <strong>{combinations.length}</strong>
+            <span>启用组合</span>
+            <strong>{activeResults.length} / {combinations.length}</strong>
           </article>
           <article>
             <span>最佳净收益</span>
@@ -533,20 +681,9 @@ function App() {
       <section className="toolbar">
         <div className="toolbar-group">
           <button
-            className="primary-button"
-            onClick={() => {
-              const nextCombination = createBlankCombination(settings.luckLevels)
-              setCombinations((current) => [...current, nextCombination])
-              setExpandedCombinationId(nextCombination.id)
-            }}
-          >
-            新增组合
-          </button>
-          <button
             className="secondary-button"
             onClick={() => {
               setCombinations(createExamples(settings.luckLevels))
-              setExpandedCombinationId(null)
             }}
           >
             重置示例
@@ -577,6 +714,7 @@ function App() {
             <thead>
               <tr>
                 <th>组合</th>
+                <th>启用</th>
                 <th>成本</th>
                 <th>卡面等级</th>
                 <th>卡面数量</th>
@@ -588,10 +726,11 @@ function App() {
             </thead>
             <tbody>
               {results.map(({ combination, result }) => (
-                <tr key={combination.id} className={!result.valid ? 'is-invalid' : ''}>
+                <tr key={combination.id} className={!result.valid ? 'is-invalid' : combination.enabled ? '' : 'is-disabled'}>
                   <td>{combination.name}</td>
+                  <td>{combination.enabled ? '启用' : '停用'}</td>
                   <td>{formatCurrency(combination.cost)}</td>
-                  <td>Lv {combination.cardLevel}</td>
+                  <td>{getCardLevelLabel(combination.cardLevel)}</td>
                   <td>{combination.scratchCount}</td>
                   <td className={result.expectedGross >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.expectedGross) : '待修正'}</td>
                   <td className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatCurrency(result.expectedNet) : '待修正'}</td>
@@ -606,7 +745,7 @@ function App() {
 
       <section className="cards-grid">
         {results.map(({ combination, result }) => (
-          <article key={combination.id} className="combo-card">
+          <article key={combination.id} className={`combo-card ${combination.enabled ? '' : 'is-disabled'}`}>
             <div className="combo-summary">
               <div className="summary-main">
                 <span className="card-tag">组合编辑</span>
@@ -621,22 +760,27 @@ function App() {
                 </div>
                 {!result.valid ? <p className="summary-warning">有 {result.issues.length} 个校验问题待修正</p> : null}
               </div>
-              <div className="summary-side">
+              <div className="summary-column summary-column-meta">
                 <div className="summary-level-strip">
-                  <div>
+                  <div className="level-copy">
                     <span>卡面等级</span>
-                    <small>当前 Lv {combination.cardLevel} 对应 {getCardLevelRewardPercent(settings.cardLevelRules, combination.cardLevel)}% 奖惩增幅</small>
+                    <strong>{getCardLevelLabel(combination.cardLevel)}</strong>
+                    <small>
+                      当前按 x{getCardLevelMultiplier(combination.cardLevel).toFixed(2)} 倍结算，单项奖惩使用 A({combination.cardLevel})=round(base×1.3^{combination.cardLevel}) 取整
+                    </small>
                   </div>
-                  <div className="stepper-row small-stepper">
-                    <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.max(1, current.cardLevel - 1) }))} disabled={combination.cardLevel <= 1}>
+                  <div className="stepper-row small-stepper level-stepper">
+                    <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.max(0, current.cardLevel - 1) }))} disabled={combination.cardLevel <= 0}>
                       -
                     </button>
-                    <strong>Lv {combination.cardLevel}</strong>
-                    <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.min(maxCardLevel, current.cardLevel + 1) }))} disabled={combination.cardLevel >= maxCardLevel}>
+                    <strong>{combination.cardLevel}</strong>
+                    <button className="secondary-button small" onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: current.cardLevel + 1 }))}>
                       +
                     </button>
                   </div>
                 </div>
+              </div>
+              <div className="summary-column summary-column-data">
                 <div className="summary-metrics">
                   <article>
                     <span>成本</span>
@@ -656,15 +800,26 @@ function App() {
                   </article>
                 </div>
                 <div className="card-actions compact-actions">
-                  <button className="secondary-button small" onClick={() => setExpandedCombinationId((current) => current === combination.id ? null : combination.id)}>
-                    {expandedCombinationId === combination.id ? '完成编辑' : '编辑'}
+                  <label className="toggle-switch" aria-label={`${combination.name || '当前组合'}启用状态`}>
+                    <input
+                      type="checkbox"
+                      checked={combination.enabled}
+                      onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, enabled: event.target.checked }))}
+                    />
+                    <span className="toggle-track">
+                      <span className="toggle-thumb" />
+                    </span>
+                    <span className="toggle-label">{combination.enabled ? '已启用' : '已停用'}</span>
+                  </label>
+                  <button className="secondary-button small" onClick={() => openEditModal(combination)}>
+                    编辑
                   </button>
                   <button
                     className="text-button"
                     onClick={() => {
                       const clonedCombination = cloneCombination(combination)
                       setCombinations((current) => [...current, clonedCombination])
-                      setExpandedCombinationId(clonedCombination.id)
+                      openEditModal(clonedCombination)
                     }}
                   >
                     复制
@@ -677,9 +832,6 @@ function App() {
                       }
 
                       setCombinations((current) => current.filter((entry) => entry.id !== combination.id))
-                      if (expandedCombinationId === combination.id) {
-                        setExpandedCombinationId(null)
-                      }
                     }}
                   >
                     删除
@@ -687,233 +839,328 @@ function App() {
                 </div>
               </div>
             </div>
+          </article>
+        ))}
+        <button className="combo-card combo-card-add" onClick={openCreateModal} aria-label="新增组合">
+          <span className="add-card-plus">+</span>
+          <span className="add-card-text">新增组合</span>
+        </button>
+      </section>
 
-            {expandedCombinationId === combination.id ? (
-              <div className="combo-editor-body">
-                <div className="field-grid base-grid compact-grid">
-                  <label>
-                    <span>组合名称</span>
-                    <input value={combination.name} onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, name: event.target.value }))} />
-                  </label>
-                  <label>
-                    <span>购卡成本</span>
-                    <input type="number" min="0" step="0.01" value={combination.cost} onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, cost: Number(event.target.value) }))} />
-                  </label>
-                  <label>
-                    <span>卡面数量</span>
-                    <input type="number" min="1" step="1" value={combination.scratchCount} onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, scratchCount: Number(event.target.value) }))} />
-                  </label>
+      {combinationModal ? (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="combination-modal-title" onClick={closeCombinationModal}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <span className="card-tag">{combinationModal.mode === 'create' ? '新增组合' : '编辑组合'}</span>
+                <h2 id="combination-modal-title">{combinationModal.mode === 'create' ? '新增组合' : combinationModal.draft.name || '编辑组合'}</h2>
+                <p>弹窗内编辑不会立即改动主页卡片，保存后才会写回组合列表。</p>
+              </div>
+              <div className="toolbar-group">
+                <button className="secondary-button" onClick={closeCombinationModal}>取消</button>
+                <button className="primary-button" onClick={saveCombinationModal}>保存</button>
+              </div>
+            </div>
+
+            <div className="combo-editor-body modal-body">
+              <div className="field-grid base-grid compact-grid">
+                <label>
+                  <span>组合名称</span>
+                  <input value={combinationModal.draft.name} onChange={(event) => updateDraftCombination((current) => ({ ...current, name: event.target.value }))} />
+                </label>
+                <label>
+                  <span>购卡成本</span>
+                  <input type="number" min="0" step="0.01" value={combinationModal.draft.cost} onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) }))} />
+                </label>
+                <label>
+                  <span>卡面数量</span>
+                  <input type="number" min="1" step="1" value={combinationModal.draft.scratchCount} onChange={(event) => updateDraftCombination((current) => ({ ...current, scratchCount: Number(event.target.value) }))} />
+                </label>
+              </div>
+
+              <section className="editor-section">
+                <div className="section-header">
+                  <div>
+                    <h3>固定中奖档位</h3>
+                    <p>先定义这个组合统一使用哪些“相同图案数量”，例如 2 个相同、3 个相同。</p>
+                  </div>
+                  <button
+                    className="secondary-button small"
+                    onClick={() =>
+                      updateDraftCombination((current) => {
+                        const nextTier = createTier(Math.min(current.scratchCount, Math.max(...current.tiers.map((tier) => tier.matchCount), 1) + 1))
+
+                        return {
+                          ...current,
+                          tiers: [...current.tiers, nextTier],
+                          symbols: current.symbols.map((symbol) => ({
+                            ...symbol,
+                            rewards: [...symbol.rewards, { tierId: nextTier.id, reward: 0 }],
+                          })),
+                        }
+                      })
+                    }
+                  >
+                    新增档位
+                  </button>
+                </div>
+                <div className="tier-list">
+                  {combinationModal.draft.tiers.map((tier) => (
+                    <div key={tier.id} className="tier-item">
+                      <label>
+                        <span>相同图案数量</span>
+                        <input type="number" min="1" step="1" value={tier.matchCount} onChange={(event) => updateDraftCombination((current) => ({ ...current, tiers: current.tiers.map((entry) => entry.id === tier.id ? { ...entry, matchCount: Number(event.target.value) } : entry) }))} />
+                      </label>
+                      <button
+                        className="text-button danger"
+                        onClick={() =>
+                          updateDraftCombination((current) => {
+                            if (current.tiers.length === 1) {
+                              return current
+                            }
+
+                            return {
+                              ...current,
+                              tiers: current.tiers.filter((entry) => entry.id !== tier.id),
+                              symbols: current.symbols.map((symbol) => ({
+                                ...symbol,
+                                rewards: symbol.rewards.filter((rewardEntry) => rewardEntry.tierId !== tier.id),
+                              })),
+                            }
+                          })
+                        }
+                      >
+                        删除档位
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="editor-section">
+                <div className="section-header">
+                  <div>
+                    <h3>可刮符号</h3>
+                    <p>先选择要编辑的运气等级，再填写这个等级下的概率；收益显示始终按顶部全局运气等级计算。</p>
+                  </div>
+                  <div className="stepper-row luck-stepper editor-stepper">
+                    <button
+                      className="secondary-button small stepper-button"
+                      onClick={() => shiftEditingLuckLevel(-1)}
+                      disabled={editingLuckLevel === settings.luckLevels[0]}
+                      aria-label="切换到更低的编辑运气等级"
+                    >
+                      <ChevronIcon direction="left" />
+                    </button>
+                    <div className="luck-display compact" aria-live="polite">
+                      <strong>{getLuckLevelLabel(editingLuckLevel)}</strong>
+                      <div className="luck-meter" aria-hidden="true">
+                        {settings.luckLevels.map((level) => (
+                          <span key={level} className={level <= editingLuckLevel ? 'is-filled' : ''} />
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      className="secondary-button small stepper-button"
+                      onClick={() => shiftEditingLuckLevel(1)}
+                      disabled={editingLuckLevel === settings.luckLevels[settings.luckLevels.length - 1]}
+                      aria-label="切换到更高的编辑运气等级"
+                    >
+                      <ChevronIcon direction="right" />
+                    </button>
+                  </div>
+                </div>
+                <div className="section-header subtle-header">
+                  <div>
+                    <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。支持 0 到 100 的小数，例如 42.2 表示 42.2%。</p>
+                  </div>
+                  <button
+                    className="secondary-button small"
+                    onClick={() =>
+                      updateDraftCombination((current) => ({
+                        ...current,
+                        symbols: [
+                          ...current.symbols,
+                          {
+                            id: createId('symbol'),
+                            name: `符号${current.symbols.length + 1}`,
+                            probabilityByLuck: createProbabilityMap(settings.luckLevels, '0'),
+                            rewards: createDefaultRewardEntries(current.tiers),
+                          },
+                        ],
+                      }))
+                    }
+                  >
+                    新增符号
+                  </button>
+                </div>
+                <div className="editor-table">
+                  <div className="editor-row editor-head dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combinationModal.draft.tiers.length) }}>
+                    <span>名称</span>
+                    <span>{getLuckLevelLabel(editingLuckLevel)} 概率</span>
+                    {combinationModal.draft.tiers.map((tier) => (
+                      <span key={tier.id}>{tier.matchCount} 个相同</span>
+                    ))}
+                    <span>操作</span>
+                  </div>
+                  {combinationModal.draft.symbols.map((symbol) => (
+                    <div key={symbol.id} className="editor-row dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combinationModal.draft.tiers.length) }}>
+                      <input value={symbol.name} onChange={(event) => updateDraftCombination((current) => ({ ...current, symbols: current.symbols.map((entry) => entry.id === symbol.id ? { ...entry, name: event.target.value } : entry) }))} />
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        value={symbol.probabilityByLuck[String(editingLuckLevel)] ?? '0'}
+                        placeholder="例如 42.2"
+                        onChange={(event) =>
+                          updateDraftCombination((current) => ({
+                            ...current,
+                            symbols: current.symbols.map((entry) =>
+                              entry.id === symbol.id
+                                ? {
+                                    ...entry,
+                                    probabilityByLuck: {
+                                      ...entry.probabilityByLuck,
+                                      [String(editingLuckLevel)]: event.target.value,
+                                    },
+                                  }
+                                : entry,
+                            ),
+                          }))
+                        }
+                      />
+                      {combinationModal.draft.tiers.map((tier) => {
+                        const rewardEntry = symbol.rewards.find((entry) => entry.tierId === tier.id)
+                        const rewardInputKey = `${symbol.id}:${tier.id}:reward`
+                        const rewardInputValue = draftInputValues[rewardInputKey] ?? String(rewardEntry?.reward ?? 0)
+
+                        return (
+                          <input
+                            key={`${symbol.id}-${tier.id}`}
+                            type="text"
+                            inputMode="decimal"
+                            value={rewardInputValue}
+                            onChange={(event) => {
+                              const nextValue = event.target.value
+                              setDraftInputValues((current) => ({
+                                ...current,
+                                [rewardInputKey]: nextValue,
+                              }))
+
+                              if (isTransientNumberInput(nextValue)) {
+                                return
+                              }
+
+                              const parsedValue = Number(nextValue)
+                              if (!Number.isFinite(parsedValue)) {
+                                return
+                              }
+
+                              updateDraftCombination((current) => ({
+                                ...current,
+                                symbols: current.symbols.map((entry) => {
+                                  if (entry.id !== symbol.id) {
+                                    return entry
+                                  }
+
+                                  return {
+                                    ...entry,
+                                    rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: parsedValue } : reward),
+                                  }
+                                }),
+                              }))
+                            }}
+                            onBlur={() => {
+                              const rawValue = draftInputValues[rewardInputKey]
+                              if (rawValue === undefined) {
+                                return
+                              }
+
+                              const fallbackValue = rewardEntry?.reward ?? 0
+                              const parsedValue = Number(rawValue)
+                              const nextValue = isTransientNumberInput(rawValue) || !Number.isFinite(parsedValue)
+                                ? fallbackValue
+                                : parsedValue
+
+                              setDraftInputValues((current) => {
+                                const nextInputs = { ...current }
+                                delete nextInputs[rewardInputKey]
+                                return nextInputs
+                              })
+
+                              updateDraftCombination((current) => ({
+                                ...current,
+                                symbols: current.symbols.map((entry) => {
+                                  if (entry.id !== symbol.id) {
+                                    return entry
+                                  }
+
+                                  return {
+                                    ...entry,
+                                    rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: nextValue } : reward),
+                                  }
+                                }),
+                              }))
+                            }}
+                          />
+                        )
+                      })}
+                      <button
+                        className="text-button danger"
+                        onClick={() =>
+                          updateDraftCombination((current) => {
+                            if (current.symbols.length <= 2) {
+                              return current
+                            }
+
+                            return {
+                              ...current,
+                              symbols: current.symbols.filter((entry) => entry.id !== symbol.id),
+                            }
+                          })
+                        }
+                      >
+                        删除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="results-section">
+                <div className="section-header compact">
+                  <div>
+                    <h3>计算结果</h3>
+                    <p>当前按 {getLuckLevelLabel(settings.luckLevel)}、{getCardLevelLabel(combinationModal.draft.cardLevel)} 和全局倍率 {settings.rewardMultiplierPercent}% 计算。</p>
+                  </div>
+                  <span className="chip">状态数 {calculateCombination(combinationModal.draft, { luckLevel: settings.luckLevel, rewardMultiplierPercent: settings.rewardMultiplierPercent }).stateCount.toLocaleString()}</span>
                 </div>
 
-                <section className="editor-section">
-                  <div className="section-header">
-                    <div>
-                      <h3>固定中奖档位</h3>
-                      <p>先定义这个组合统一使用哪些“相同图案数量”，例如 2 个相同、3 个相同。</p>
-                    </div>
-                    <button
-                      className="secondary-button small"
-                      onClick={() =>
-                        updateCombination(combination.id, (current) => {
-                          const nextTier = createTier(Math.min(current.scratchCount, Math.max(...current.tiers.map((tier) => tier.matchCount), 1) + 1))
+                {(() => {
+                  const draftResult = calculateCombination(combinationModal.draft, {
+                    luckLevel: settings.luckLevel,
+                    rewardMultiplierPercent: settings.rewardMultiplierPercent,
+                  })
 
-                          return {
-                            ...current,
-                            tiers: [...current.tiers, nextTier],
-                            symbols: current.symbols.map((symbol) => ({
-                              ...symbol,
-                              rewards: [...symbol.rewards, { tierId: nextTier.id, reward: 0 }],
-                            })),
-                          }
-                        })
-                      }
-                    >
-                      新增档位
-                    </button>
-                  </div>
-                  <div className="tier-list">
-                    {combination.tiers.map((tier) => (
-                      <div key={tier.id} className="tier-item">
-                        <label>
-                          <span>相同图案数量</span>
-                          <input type="number" min="1" step="1" value={tier.matchCount} onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, tiers: current.tiers.map((entry) => entry.id === tier.id ? { ...entry, matchCount: Number(event.target.value) } : entry) }))} />
-                        </label>
-                        <button
-                          className="text-button danger"
-                          onClick={() =>
-                            updateCombination(combination.id, (current) => {
-                              if (current.tiers.length === 1) {
-                                return current
-                              }
-
-                              return {
-                                ...current,
-                                tiers: current.tiers.filter((entry) => entry.id !== tier.id),
-                                symbols: current.symbols.map((symbol) => ({
-                                  ...symbol,
-                                  rewards: symbol.rewards.filter((rewardEntry) => rewardEntry.tierId !== tier.id),
-                                })),
-                              }
-                            })
-                          }
-                        >
-                          删除档位
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="editor-section">
-                  <div className="section-header">
-                    <div>
-                      <h3>可刮符号</h3>
-                      <p>先选择要编辑的运气等级，再填写这个等级下的概率；收益显示始终按顶部全局运气等级计算。</p>
-                    </div>
-                    <div className="luck-editor-strip">
-                      {settings.luckLevels.map((level) => (
-                        <button key={level} className={`secondary-button small ${editingLuckLevel === level ? 'is-active' : ''}`} onClick={() => setEditingLuckLevel(level)}>
-                          {getLuckLevelLabel(level)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="section-header subtle-header">
-                    <div>
-                      <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。支持 0 到 100 的小数，例如 42.2 表示 42.2%。</p>
-                    </div>
-                    <button
-                      className="secondary-button small"
-                      onClick={() =>
-                        updateCombination(combination.id, (current) => ({
-                          ...current,
-                          symbols: [
-                            ...current.symbols,
-                            {
-                              id: createId('symbol'),
-                              name: `符号${current.symbols.length + 1}`,
-                              probabilityByLuck: createProbabilityMap(settings.luckLevels, '0'),
-                              rewards: createDefaultRewardEntries(current.tiers),
-                            },
-                          ],
-                        }))
-                      }
-                    >
-                      新增符号
-                    </button>
-                  </div>
-                  <div className="editor-table">
-                    <div className="editor-row editor-head dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combination.tiers.length) }}>
-                      <span>名称</span>
-                      <span>{getLuckLevelLabel(editingLuckLevel)} 概率</span>
-                      {combination.tiers.map((tier) => (
-                        <span key={tier.id}>{tier.matchCount} 个相同</span>
-                      ))}
-                      <span>操作</span>
-                    </div>
-                    {combination.symbols.map((symbol) => (
-                      <div key={symbol.id} className="editor-row dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combination.tiers.length) }}>
-                        <input value={symbol.name} onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, symbols: current.symbols.map((entry) => entry.id === symbol.id ? { ...entry, name: event.target.value } : entry) }))} />
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.01"
-                          value={symbol.probabilityByLuck[String(editingLuckLevel)] ?? '0'}
-                          placeholder="例如 42.2"
-                          onChange={(event) =>
-                            updateCombination(combination.id, (current) => ({
-                              ...current,
-                              symbols: current.symbols.map((entry) =>
-                                entry.id === symbol.id
-                                  ? {
-                                      ...entry,
-                                      probabilityByLuck: {
-                                        ...entry.probabilityByLuck,
-                                        [String(editingLuckLevel)]: event.target.value,
-                                      },
-                                    }
-                                  : entry,
-                              ),
-                            }))
-                          }
-                        />
-                        {combination.tiers.map((tier) => {
-                          const rewardEntry = symbol.rewards.find((entry) => entry.tierId === tier.id)
-
-                          return (
-                            <input
-                              key={`${symbol.id}-${tier.id}`}
-                              type="number"
-                              step="0.01"
-                              value={rewardEntry?.reward ?? 0}
-                              onChange={(event) =>
-                                updateCombination(combination.id, (current) => ({
-                                  ...current,
-                                  symbols: current.symbols.map((entry) => {
-                                    if (entry.id !== symbol.id) {
-                                      return entry
-                                    }
-
-                                    return {
-                                      ...entry,
-                                      rewards: entry.rewards.map((reward) => reward.tierId === tier.id ? { ...reward, reward: Number(event.target.value) } : reward),
-                                    }
-                                  }),
-                                }))
-                              }
-                            />
-                          )
-                        })}
-                        <button
-                          className="text-button danger"
-                          onClick={() =>
-                            updateCombination(combination.id, (current) => {
-                              if (current.symbols.length <= 2) {
-                                return current
-                              }
-
-                              return {
-                                ...current,
-                                symbols: current.symbols.filter((entry) => entry.id !== symbol.id),
-                              }
-                            })
-                          }
-                        >
-                          删除
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="results-section">
-                  <div className="section-header compact">
-                    <div>
-                      <h3>计算结果</h3>
-                      <p>当前按 {getLuckLevelLabel(settings.luckLevel)}、卡面等级 Lv {combination.cardLevel} 和全局倍率 {settings.rewardMultiplierPercent}% 计算。</p>
-                    </div>
-                    <span className="chip">状态数 {result.stateCount.toLocaleString()}</span>
-                  </div>
-
-                  {result.valid ? (
+                  return draftResult.valid ? (
                     <>
                       <div className="result-grid">
                         <article>
                           <span>期望奖惩</span>
-                          <strong className={result.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrency(result.expectedGross)}</strong>
+                          <strong className={draftResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrency(draftResult.expectedGross)}</strong>
                         </article>
                         <article>
                           <span>期望净收益</span>
-                          <strong className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrency(result.expectedNet)}</strong>
+                          <strong className={draftResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrency(draftResult.expectedNet)}</strong>
                         </article>
                         <article>
                           <span>ROI</span>
-                          <strong className={result.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(result.roi)}</strong>
+                          <strong className={draftResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(draftResult.roi)}</strong>
                         </article>
                         <article>
                           <span>最高单次结果</span>
-                          <strong>{formatCurrency(result.maxReward)}</strong>
+                          <strong>{formatCurrency(draftResult.maxReward)}</strong>
                         </article>
                       </div>
 
@@ -921,7 +1168,7 @@ function App() {
                         <div>
                           <h4>规则贡献</h4>
                           <ul className="detail-list">
-                            {result.ruleSummaries.map((summary) => (
+                            {draftResult.ruleSummaries.map((summary) => (
                               <li key={summary.ruleId}>
                                 <span>{summary.label}</span>
                                 <strong>{formatCurrency(summary.expectedContribution)}</strong>
@@ -932,8 +1179,8 @@ function App() {
                         <div>
                           <h4>结果分布</h4>
                           <ul className="detail-list">
-                            {result.payoutDistribution.map((bucket) => (
-                              <li key={`${combination.id}-${bucket.reward}`}>
+                            {draftResult.payoutDistribution.map((bucket) => (
+                              <li key={`${combinationModal.draft.id}-${bucket.reward}`}>
                                 <span>{formatCurrency(bucket.reward)}</span>
                                 <strong>{formatPercent(bucket.probability)}</strong>
                               </li>
@@ -946,18 +1193,18 @@ function App() {
                     <div className="issues-panel">
                       <h4>当前组合无法计算</h4>
                       <ul>
-                        {result.issues.map((issue) => (
+                        {draftResult.issues.map((issue) => (
                           <li key={issue}>{issue}</li>
                         ))}
                       </ul>
                     </div>
-                  )}
-                </section>
-              </div>
-            ) : null}
-          </article>
-        ))}
-      </section>
+                  )
+                })()}
+              </section>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   )
 }

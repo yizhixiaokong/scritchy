@@ -1,12 +1,11 @@
-import { getCardLevelRewardPercent } from './gameConfig'
-import type { CalculationResult, CardLevelRule, CombinationConfig, MatchTier } from '../types'
+import { applyCardLevelToReward } from './gameConfig'
+import type { CalculationResult, CombinationConfig, MatchTier } from '../types'
 
 const EPSILON = 1e-12
 const MAX_STATE_COUNT = 250000
 
 type CalculationOptions = {
   luckLevel: number
-  cardLevelRules: CardLevelRule[]
   rewardMultiplierPercent: number
 }
 
@@ -93,9 +92,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   const probabilityValues = parsedProbabilities.map((probability) => probability ?? 0)
   const names = config.symbols.map((symbol) => symbol.name.trim())
   const lowerNames = new Set<string>()
-  const rewardScale =
-    (1 + getCardLevelRewardPercent(options.cardLevelRules, Math.max(config.cardLevel, 1)) / 100) *
-    (1 + options.rewardMultiplierPercent / 100)
+  const globalRewardScale = 1 + options.rewardMultiplierPercent / 100
 
   if (!config.name.trim()) {
     issues.push('组合名称不能为空。')
@@ -109,8 +106,8 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
     issues.push('卡面数量必须是大于等于 1 的整数。')
   }
 
-  if (!Number.isInteger(config.cardLevel) || config.cardLevel < 1) {
-    issues.push('卡面等级必须是大于等于 1 的整数。')
+  if (!Number.isInteger(config.cardLevel) || config.cardLevel < 0) {
+    issues.push('卡面等级必须是大于等于 0 的整数。')
   }
 
   if (config.symbols.length < 2) {
@@ -192,7 +189,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
       label: buildRuleLabel(
         tierMap.get(rewardEntry.tierId) ?? config.tiers[0],
         names[symbolIndexMap.get(symbol.id) ?? 0] || '未知符号',
-        rewardEntry.reward * rewardScale,
+        applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
       ),
       expectedContribution: 0,
     })),
@@ -235,7 +232,8 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
         }
 
         const completeSets = Math.floor(counts[symbolIndex] / tier.matchCount)
-        const contribution = completeSets * rewardEntry.reward * rewardScale
+        const scaledReward = applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
+        const contribution = completeSets * scaledReward
         totalReward += contribution
 
         if (contribution !== 0) {
@@ -292,7 +290,11 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
         const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
         return {
           ruleId: ruleKey,
-          label: buildRuleLabel(tier, names[symbolIndex] || '未知符号', rewardEntry.reward * rewardScale),
+          label: buildRuleLabel(
+            tier,
+            names[symbolIndex] || '未知符号',
+            applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
+          ),
           expectedContribution: ruleContributionMap.get(ruleKey) ?? 0,
         }
       })

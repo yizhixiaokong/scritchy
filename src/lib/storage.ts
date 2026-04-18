@@ -1,10 +1,8 @@
 import {
-  createDefaultCardLevelRules,
   DEFAULT_CARD_LEVEL,
   DEFAULT_GLOBAL_MULTIPLIER,
   DEFAULT_LUCK_LEVEL,
   DEFAULT_LUCK_LEVELS,
-  normalizeCardLevelRules,
   normalizeLuckLevels,
 } from './gameConfig'
 import type { AppSettings, CombinationConfig, LuckProbabilityMap, MatchTier, SymbolReward } from '../types'
@@ -33,6 +31,7 @@ type LegacySymbolConfig = {
 type LegacyCombinationConfig = {
   id: string
   name: string
+  enabled?: boolean
   cost: number
   scratchCount: number
   cardLevel?: number
@@ -91,10 +90,11 @@ function normalizeCombination(combination: LegacyCombinationConfig): Combination
   return {
     id: combination.id,
     name: combination.name,
+    enabled: typeof combination.enabled === 'boolean' ? combination.enabled : true,
     cost: combination.cost,
     scratchCount: combination.scratchCount,
     cardLevel:
-      Number.isInteger(combination.cardLevel) && (combination.cardLevel ?? 0) >= 1
+      Number.isInteger(combination.cardLevel) && (combination.cardLevel ?? -1) >= 0
         ? (combination.cardLevel as number)
         : DEFAULT_CARD_LEVEL,
     tiers: fallbackTiers,
@@ -181,7 +181,6 @@ function loadLegacyCombinations(): CombinationConfig[] | null {
 
 function loadLegacySettings(): AppSettings {
   const fallbackLuckLevels = [...DEFAULT_LUCK_LEVELS]
-  const fallbackCardLevelRules = createDefaultCardLevelRules()
 
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
@@ -189,14 +188,12 @@ function loadLegacySettings(): AppSettings {
       return {
         luckLevel: DEFAULT_LUCK_LEVEL,
         luckLevels: fallbackLuckLevels,
-        cardLevelRules: fallbackCardLevelRules,
         rewardMultiplierPercent: DEFAULT_GLOBAL_MULTIPLIER,
       }
     }
 
     const parsed = JSON.parse(raw) as Partial<AppSettings>
     const luckLevels = normalizeLuckLevels(parsed.luckLevels)
-    const cardLevelRules = normalizeCardLevelRules(parsed.cardLevelRules)
 
     return {
       luckLevel:
@@ -206,7 +203,6 @@ function loadLegacySettings(): AppSettings {
             ? DEFAULT_LUCK_LEVEL
             : luckLevels[0],
       luckLevels,
-          cardLevelRules,
       rewardMultiplierPercent:
         typeof parsed.rewardMultiplierPercent === 'number'
           ? parsed.rewardMultiplierPercent
@@ -216,7 +212,6 @@ function loadLegacySettings(): AppSettings {
     return {
       luckLevel: DEFAULT_LUCK_LEVEL,
       luckLevels: fallbackLuckLevels,
-      cardLevelRules: fallbackCardLevelRules,
       rewardMultiplierPercent: DEFAULT_GLOBAL_MULTIPLIER,
     }
   }
@@ -245,7 +240,6 @@ export async function loadStoredSettings(): Promise<AppSettings> {
   const stored = await readFromStore<AppSettings>(SETTINGS_STORAGE_KEY)
   if (stored) {
     const luckLevels = normalizeLuckLevels(stored.luckLevels)
-    const cardLevelRules = normalizeCardLevelRules(stored.cardLevelRules)
 
     return {
       luckLevel:
@@ -255,7 +249,6 @@ export async function loadStoredSettings(): Promise<AppSettings> {
             ? DEFAULT_LUCK_LEVEL
             : luckLevels[0],
       luckLevels,
-          cardLevelRules,
       rewardMultiplierPercent:
         typeof stored.rewardMultiplierPercent === 'number'
           ? stored.rewardMultiplierPercent
