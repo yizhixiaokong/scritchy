@@ -235,6 +235,10 @@ function isTransientNumberInput(value: string) {
   return value === '' || value === '-' || value === '.' || value === '-.'
 }
 
+function areCombinationConfigsEqual(left: CombinationConfig, right: CombinationConfig) {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
 function loadCombinationDraftCache() {
   try {
     const raw = window.sessionStorage.getItem(COMBINATION_DRAFT_CACHE_KEY)
@@ -413,6 +417,8 @@ function getCombinationBadges(combination: CombinationConfig, result: Calculatio
 function App() {
   const fileInputId = useId()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const shouldCloseModalFromBackdropRef = useRef(false)
+  const modalInitialDraftRef = useRef<CombinationConfig | null>(null)
   const [notice, setNotice] = useState('')
   const [combinations, setCombinations] = useState<CombinationConfig[]>(createExamples())
   const [settings, setSettings] = useState<AppSettings>({
@@ -488,6 +494,27 @@ function App() {
     })
   }, [combinationModal, editingLuckLevel, draftInputValues])
 
+  useEffect(() => {
+    if (!combinationModal) {
+      return
+    }
+
+    const handleWindowKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return
+      }
+
+      event.preventDefault()
+      attemptCloseCombinationModal()
+    }
+
+    window.addEventListener('keydown', handleWindowKeyDown)
+
+    return () => {
+      window.removeEventListener('keydown', handleWindowKeyDown)
+    }
+  }, [combinationModal, draftInputValues])
+
   const results = combinations.map((combination) => ({
     combination,
     result: calculateCombination(combination, {
@@ -511,6 +538,7 @@ function App() {
 
   const openCreateModal = () => {
     const cachedDraft = loadCombinationDraftCache()
+    const baseDraft = createBlankCombination(settings.luckLevels)
     const nextModal =
       cachedDraft?.mode === 'create'
         ? {
@@ -519,8 +547,10 @@ function App() {
           }
         : {
             mode: 'create' as const,
-            draft: createBlankCombination(settings.luckLevels),
+            draft: baseDraft,
           }
+
+    modalInitialDraftRef.current = baseDraft
 
     setCombinationModal({
       ...nextModal,
@@ -536,6 +566,7 @@ function App() {
   const openEditModal = (combination: CombinationConfig) => {
     const cachedDraft = loadCombinationDraftCache()
     const shouldRestore = cachedDraft?.mode === 'edit' && cachedDraft.combinationId === combination.id
+    modalInitialDraftRef.current = copyCombinationForEditing(combination)
 
     setCombinationModal({
       mode: 'edit',
@@ -551,8 +582,61 @@ function App() {
   }
 
   const closeCombinationModal = () => {
+    modalInitialDraftRef.current = null
+    shouldCloseModalFromBackdropRef.current = false
     setCombinationModal(null)
     setDraftInputValues({})
+  }
+
+  const hasUnsavedModalChanges = () => {
+    if (!combinationModal) {
+      return false
+    }
+
+    if (Object.keys(draftInputValues).length > 0) {
+      return true
+    }
+
+    const initialDraft = modalInitialDraftRef.current
+    if (!initialDraft) {
+      return false
+    }
+
+    return !areCombinationConfigsEqual(initialDraft, combinationModal.draft)
+  }
+
+  const attemptCloseCombinationModal = () => {
+    if (!combinationModal) {
+      return
+    }
+
+    if (hasUnsavedModalChanges()) {
+      const confirmed = window.confirm('当前弹窗里还有未保存修改，确定关闭并丢弃这些内容吗？')
+      if (!confirmed) {
+        return
+      }
+
+      clearCombinationDraftCache()
+    }
+
+    closeCombinationModal()
+  }
+
+  const handleModalOverlayMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+    shouldCloseModalFromBackdropRef.current = event.target === event.currentTarget
+  }
+
+  const handleModalOverlayClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const shouldClose =
+      shouldCloseModalFromBackdropRef.current && event.target === event.currentTarget
+
+    shouldCloseModalFromBackdropRef.current = false
+
+    if (!shouldClose) {
+      return
+    }
+
+    attemptCloseCombinationModal()
   }
 
   const saveCombinationModal = () => {
@@ -571,6 +655,8 @@ function App() {
     }
 
     setCombinationModal(null)
+    modalInitialDraftRef.current = null
+    shouldCloseModalFromBackdropRef.current = false
     setDraftInputValues({})
     clearCombinationDraftCache()
   }
@@ -906,7 +992,14 @@ function App() {
       </section>
 
       {combinationModal ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="combination-modal-title" onClick={closeCombinationModal}>
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="combination-modal-title"
+          onMouseDown={handleModalOverlayMouseDown}
+          onClick={handleModalOverlayClick}
+        >
           <div className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div>
@@ -915,7 +1008,7 @@ function App() {
                 <p>弹窗内编辑不会立即改动主页卡片，保存后才会写回组合列表。</p>
               </div>
               <div className="toolbar-group">
-                <button className="secondary-button" onClick={closeCombinationModal}>取消</button>
+                <button className="secondary-button" onClick={attemptCloseCombinationModal}>取消</button>
                 <button className="primary-button" onClick={saveCombinationModal}>保存</button>
               </div>
             </div>
