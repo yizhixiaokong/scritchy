@@ -88,6 +88,10 @@ export function parseProbabilityInput(input: string): number | null {
 }
 
 function buildRuleLabel(tier: MatchTier, symbolName: string, reward: number) {
+  if (reward < 0) {
+    return `${symbolName} 每出现 1 个 -> ${formatCurrency(reward)}`
+  }
+
   return `${symbolName} 每满 ${tier.matchCount} 个 -> ${formatCurrency(reward)}`
 }
 
@@ -99,11 +103,11 @@ function countStates(scratchCount: number, symbolCount: number) {
   return Math.round(result)
 }
 
-function countStatesWithSymbolCap(scratchCount: number, symbolCount: number, maxPerSymbol: number) {
+function countStatesWithSymbolCap(scratchCount: number, maxCounts: number[]) {
   const ways = new Array(scratchCount + 1).fill(0)
   ways[0] = 1
 
-  for (let symbolIndex = 0; symbolIndex < symbolCount; symbolIndex += 1) {
+  for (let symbolIndex = 0; symbolIndex < maxCounts.length; symbolIndex += 1) {
     const nextWays = new Array(scratchCount + 1).fill(0)
 
     for (let used = 0; used <= scratchCount; used += 1) {
@@ -111,7 +115,7 @@ function countStatesWithSymbolCap(scratchCount: number, symbolCount: number, max
         continue
       }
 
-      const maxCountForSymbol = Math.min(maxPerSymbol, scratchCount - used)
+      const maxCountForSymbol = Math.min(maxCounts[symbolIndex], scratchCount - used)
       for (let count = 0; count <= maxCountForSymbol; count += 1) {
         nextWays[used + count] += ways[used]
       }
@@ -155,8 +159,11 @@ function calculateSymbolReward(
       continue
     }
 
-    const completeSets = Math.floor(openedCount / tier.matchCount)
-    totalReward += completeSets * applyCardLevelToReward(rewardEntry.reward, cardLevel) * globalRewardScale
+    const scaledReward = applyCardLevelToReward(rewardEntry.reward, cardLevel) * globalRewardScale
+    const triggerCount = rewardEntry.reward < 0
+      ? openedCount
+      : Math.floor(openedCount / tier.matchCount)
+    totalReward += triggerCount * scaledReward
   }
 
   return totalReward
@@ -191,7 +198,15 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   const lowerNames = new Set<string>()
   const globalRewardScale = 1 + options.rewardMultiplierPercent / 100
   const cappedTierMatchCount = Math.max(...config.tiers.filter((tier) => tier.matchCount > 1).map((tier) => tier.matchCount), 0)
-  const maxSymbolCount = cappedTierMatchCount > 0 ? cappedTierMatchCount : config.scratchCount
+  const symbolCaps = config.symbols.map((symbol) => {
+    const hasPenaltyReward = symbol.rewards.some((rewardEntry) => rewardEntry.reward < 0)
+    if (hasPenaltyReward) {
+      return config.scratchCount
+    }
+
+    return cappedTierMatchCount > 0 ? cappedTierMatchCount : config.scratchCount
+  })
+  const hasCappedSymbols = symbolCaps.some((cap) => cap < config.scratchCount)
 
   if (!config.name.trim()) {
     issues.push('组合名称不能为空。')
@@ -275,12 +290,12 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
     }
   })
 
-  if (cappedTierMatchCount > 0 && config.scratchCount > config.symbols.length * maxSymbolCount) {
-    issues.push(`当前隐藏规则下，每个符号最多出现 ${maxSymbolCount} 次，现有符号数量不足以填满 ${config.scratchCount} 张卡面。`)
+  if (hasCappedSymbols && config.scratchCount > symbolCaps.reduce((sum, cap) => sum + cap, 0)) {
+    issues.push(`当前隐藏规则下，非扣钱符号会受重复上限限制，现有符号数量不足以填满 ${config.scratchCount} 张卡面。`)
   }
 
-  const stateCount = cappedTierMatchCount > 0
-    ? countStatesWithSymbolCap(config.scratchCount, config.symbols.length, maxSymbolCount)
+  const stateCount = hasCappedSymbols
+    ? countStatesWithSymbolCap(config.scratchCount, symbolCaps)
     : countStates(config.scratchCount, config.symbols.length)
   if (stateCount > MAX_STATE_COUNT) {
     issues.push(`当前组合需要精确遍历 ${stateCount.toLocaleString()} 种计数状态，已超出第一版计算上限。请减少卡面数量或符号数量。`)
@@ -361,9 +376,11 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
           continue
         }
 
-        const completeSets = Math.floor(counts[symbolIndex] / tier.matchCount)
         const scaledReward = applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
-        const contribution = completeSets * scaledReward
+        const triggerCount = rewardEntry.reward < 0
+          ? counts[symbolIndex]
+          : Math.floor(counts[symbolIndex] / tier.matchCount)
+        const contribution = triggerCount * scaledReward
 
         if (contribution === 0) {
           continue
@@ -385,7 +402,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
 
   const visit = (symbolIndex: number, remaining: number, probability: number) => {
     if (symbolIndex === config.symbols.length - 1) {
-      if (remaining > maxSymbolCount) {
+      if (remaining > symbolCaps[symbolIndex]) {
         return
       }
 
@@ -400,7 +417,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
       return
     }
 
-    const maxCountForSymbol = Math.min(maxSymbolCount, remaining)
+    const maxCountForSymbol = Math.min(symbolCaps[symbolIndex], remaining)
     for (let count = 0; count <= maxCountForSymbol; count += 1) {
       counts[symbolIndex] = count
       const branchProbability = probability * binomialCoefficient(remaining, count) * probabilityValues[symbolIndex] ** count
