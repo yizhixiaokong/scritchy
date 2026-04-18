@@ -23,6 +23,8 @@ type LegacyPrizeRule = {
 type LegacySymbolConfig = {
   id: string
   name: string
+  rewardMode?: 'set' | 'threshold'
+  triggerThreshold?: number | null
   probabilityInput?: string
   probabilityByLuck?: LuckProbabilityMap
   rewards?: SymbolReward[]
@@ -53,6 +55,18 @@ function normalizeProbabilityMap(symbol: LegacySymbolConfig) {
     ...createDefaultProbabilityMap(symbol.probabilityInput ?? '0'),
     ...(symbol.probabilityByLuck ?? {}),
   }
+}
+
+function normalizeTriggerThreshold(symbol: LegacySymbolConfig, scratchCount: number) {
+  if (Number.isInteger(symbol.triggerThreshold) && (symbol.triggerThreshold ?? 0) >= 1) {
+    return Math.min(symbol.triggerThreshold as number, scratchCount)
+  }
+
+  if (symbol.rewardMode === 'threshold') {
+    return 1
+  }
+
+  return null
 }
 
 function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], legacyRules: LegacyPrizeRule[]) {
@@ -101,6 +115,7 @@ function normalizeCombination(combination: LegacyCombinationConfig): Combination
     symbols: combination.symbols.map((symbol) => ({
       id: symbol.id,
       name: symbol.name,
+      triggerThreshold: normalizeTriggerThreshold(symbol, combination.scratchCount),
       probabilityByLuck: normalizeProbabilityMap(symbol),
       rewards: normalizeSymbolRewards(symbol, fallbackTiers, legacyRules),
     })),

@@ -87,12 +87,25 @@ export function parseProbabilityInput(input: string): number | null {
   return numeric / 100
 }
 
-function buildRuleLabel(tier: MatchTier, symbolName: string, reward: number) {
-  if (reward < 0) {
-    return `${symbolName} 每出现 1 个 -> ${formatCurrency(reward)}`
+function buildRuleLabel(tier: MatchTier, symbolName: string, reward: number, triggerThreshold: number | null) {
+  if (triggerThreshold !== null) {
+    return `${symbolName} 达到 ${triggerThreshold} 个即整体触发一次 -> ${formatCurrency(reward)}`
   }
 
   return `${symbolName} 每满 ${tier.matchCount} 个 -> ${formatCurrency(reward)}`
+}
+
+function normalizeTriggerThreshold(triggerThreshold: number | null | undefined) {
+  return typeof triggerThreshold === 'number' ? triggerThreshold : null
+}
+
+function getRewardTriggerCount(triggerThreshold: number | null | undefined, openedCount: number, matchCount: number) {
+  const normalizedTriggerThreshold = normalizeTriggerThreshold(triggerThreshold)
+  if (normalizedTriggerThreshold !== null) {
+    return openedCount >= normalizedTriggerThreshold ? 1 : 0
+  }
+
+  return Math.floor(openedCount / matchCount)
 }
 
 function countStates(scratchCount: number, symbolCount: number) {
@@ -160,9 +173,7 @@ function calculateSymbolReward(
     }
 
     const scaledReward = applyCardLevelToReward(rewardEntry.reward, cardLevel) * globalRewardScale
-    const triggerCount = rewardEntry.reward < 0
-      ? openedCount
-      : Math.floor(openedCount / tier.matchCount)
+    const triggerCount = getRewardTriggerCount(symbol.triggerThreshold, openedCount, tier.matchCount)
     totalReward += triggerCount * scaledReward
   }
 
@@ -199,8 +210,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   const globalRewardScale = 1 + options.rewardMultiplierPercent / 100
   const cappedTierMatchCount = Math.max(...config.tiers.filter((tier) => tier.matchCount > 1).map((tier) => tier.matchCount), 0)
   const symbolCaps = config.symbols.map((symbol) => {
-    const hasPenaltyReward = symbol.rewards.some((rewardEntry) => rewardEntry.reward < 0)
-    if (hasPenaltyReward) {
+    if (normalizeTriggerThreshold(symbol.triggerThreshold) !== null) {
       return config.scratchCount
     }
 
@@ -272,6 +282,11 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   const tierIdSet = new Set(config.tiers.map((tier) => tier.id))
   config.symbols.forEach((symbol, symbolIndex) => {
     const rewardTierSet = new Set<string>()
+    const normalizedTriggerThreshold = normalizeTriggerThreshold(symbol.triggerThreshold)
+    if (normalizedTriggerThreshold !== null && (!Number.isInteger(normalizedTriggerThreshold) || normalizedTriggerThreshold < 1 || normalizedTriggerThreshold > config.scratchCount)) {
+      issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”的触发阈值必须是 1 到 ${config.scratchCount} 之间的整数。`)
+    }
+
     symbol.rewards.forEach((rewardEntry) => {
       if (!tierIdSet.has(rewardEntry.tierId)) {
         issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”存在无效的档位奖励。`)
@@ -291,7 +306,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   })
 
   if (hasCappedSymbols && config.scratchCount > symbolCaps.reduce((sum, cap) => sum + cap, 0)) {
-    issues.push(`当前隐藏规则下，非扣钱符号会受重复上限限制，现有符号数量不足以填满 ${config.scratchCount} 张卡面。`)
+    issues.push(`当前隐藏规则下，普通“满组累计”符号会受重复上限限制，现有符号数量不足以填满 ${config.scratchCount} 张卡面。`)
   }
 
   const stateCount = hasCappedSymbols
@@ -310,6 +325,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
         tierMap.get(rewardEntry.tierId) ?? config.tiers[0],
         names[symbolIndexMap.get(symbol.id) ?? 0] || '未知符号',
         applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
+        normalizeTriggerThreshold(symbol.triggerThreshold),
       ),
       expectedContribution: 0,
     })),
@@ -377,9 +393,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
         }
 
         const scaledReward = applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
-        const triggerCount = rewardEntry.reward < 0
-          ? counts[symbolIndex]
-          : Math.floor(counts[symbolIndex] / tier.matchCount)
+        const triggerCount = getRewardTriggerCount(symbol.triggerThreshold, counts[symbolIndex], tier.matchCount)
         const contribution = triggerCount * scaledReward
 
         if (contribution === 0) {
@@ -463,6 +477,7 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
             tier,
             names[symbolIndex] || '未知符号',
             applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
+            normalizeTriggerThreshold(symbol.triggerThreshold),
           ),
           expectedContribution: ruleContributionMap.get(ruleKey) ?? 0,
         }

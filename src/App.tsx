@@ -60,10 +60,12 @@ function createSymbol(
   probabilityByLuck: Record<string, string>,
   tiers: MatchTier[],
   rewards?: number[],
+  triggerThreshold: number | null = null,
 ): SymbolConfig {
   return {
     id: createId('symbol'),
     name,
+    triggerThreshold,
     probabilityByLuck,
     rewards: tiers.map((tier, index) => ({
       tierId: tier.id,
@@ -191,7 +193,7 @@ function shiftLuckLevel(luckLevels: number[], currentLevel: number, delta: -1 | 
 }
 
 function buildSymbolRowTemplate(tierCount: number) {
-  return `1.2fr minmax(120px, 0.9fr) repeat(${tierCount}, minmax(110px, 0.8fr)) auto`
+  return `1.1fr minmax(120px, 0.9fr) minmax(150px, 0.9fr) repeat(${tierCount}, minmax(110px, 0.8fr)) auto`
 }
 
 type ComboBadge = {
@@ -221,15 +223,15 @@ const COMBINATION_DRAFT_CACHE_TTL = 1000 * 60 * 10
 const MIN_VISIBLE_DISTRIBUTION_PROBABILITY = 0.0001
 
 function copyCombinationForEditing(combination: CombinationConfig): CombinationConfig {
-  return {
+  return normalizeCombinationTriggerThresholds({
     ...combination,
     tiers: combination.tiers.map((tier) => ({ ...tier })),
     symbols: combination.symbols.map((symbol) => ({
-      ...symbol,
+      ...normalizeSymbolTriggerThreshold(symbol),
       probabilityByLuck: { ...symbol.probabilityByLuck },
       rewards: symbol.rewards.map((reward) => ({ ...reward })),
     })),
-  }
+  })
 }
 
 function isTransientNumberInput(value: string) {
@@ -272,6 +274,22 @@ function formatAmountInputHint(value: string | number) {
   return `约 ${compactValue} · ${groupedValue}`
 }
 
+function getDefaultTriggerThresholdLabel(tiers: MatchTier[]) {
+  return tiers.map((tier) => String(tier.matchCount)).join('/')
+}
+function normalizeSymbolTriggerThreshold(symbol: SymbolConfig): SymbolConfig {
+  return {
+    ...symbol,
+    triggerThreshold: typeof symbol.triggerThreshold === 'number' ? symbol.triggerThreshold : null,
+  }
+}
+function normalizeCombinationTriggerThresholds(combination: CombinationConfig): CombinationConfig {
+  return {
+    ...combination,
+    symbols: combination.symbols.map((symbol) => normalizeSymbolTriggerThreshold(symbol)),
+  }
+}
+
 function areCombinationConfigsEqual(left: CombinationConfig, right: CombinationConfig) {
   return JSON.stringify(left) === JSON.stringify(right)
 }
@@ -302,7 +320,7 @@ function loadCombinationDraftCache() {
 
     return {
       mode: parsed.mode,
-      draft: parsed.draft,
+      draft: normalizeCombinationTriggerThresholds(parsed.draft),
       combinationId: parsed.combinationId,
       editingLuckLevel: parsed.editingLuckLevel,
       draftInputValues:
@@ -1210,6 +1228,7 @@ function App() {
                   <div>
                     <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。裸数字统一按百分比解释，例如 42.2 表示 42.2%，0.1 表示 0.1%。</p>
                     <p className="money-unit-note">金额输入会实时显示单位提示：K=千，M=百万，B=十亿，T=万亿。</p>
+                    <p className="money-unit-note">符号触发阈值留空时，默认沿用组合里各档位的“相同图案数量”；填写正整数后，该符号达到这个数量就整体触发一次，并且不受重复上限限制。</p>
                   </div>
                   <button
                     className="secondary-button small"
@@ -1221,6 +1240,7 @@ function App() {
                           {
                             id: createId('symbol'),
                             name: `符号${current.symbols.length + 1}`,
+                            triggerThreshold: null,
                             probabilityByLuck: createProbabilityMap(settings.luckLevels, '0'),
                             rewards: createDefaultRewardEntries(current.tiers),
                           },
@@ -1235,6 +1255,7 @@ function App() {
                   <div className="editor-row editor-head dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combinationModal.draft.tiers.length) }}>
                     <span>名称</span>
                     <span>{getLuckLevelLabel(editingLuckLevel)} 概率</span>
+                    <span>触发阈值</span>
                     {combinationModal.draft.tiers.map((tier) => (
                       <span key={tier.id}>{tier.matchCount} 个相同</span>
                     ))}
@@ -1268,6 +1289,87 @@ function App() {
                           }))
                         }
                       />
+                      {(() => {
+                        const thresholdInputKey = `${symbol.id}:trigger-threshold`
+                        const thresholdInputValue = draftInputValues[thresholdInputKey]
+                          ?? (typeof symbol.triggerThreshold === 'number'
+                            ? String(symbol.triggerThreshold)
+                            : combinationModal.draft.tiers.length === 1
+                              ? String(combinationModal.draft.tiers[0].matchCount)
+                              : '')
+                        const defaultThresholdLabel = getDefaultTriggerThresholdLabel(combinationModal.draft.tiers)
+
+                        return (
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder={`留空=默认 ${defaultThresholdLabel}`}
+                            value={thresholdInputValue}
+                            onChange={(event) => {
+                              const nextValue = event.target.value
+                              setDraftInputValues((current) => ({
+                                ...current,
+                                [thresholdInputKey]: nextValue,
+                              }))
+
+                              if (nextValue.trim() === '' || isTransientNumberInput(nextValue)) {
+                                return
+                              }
+
+                              const parsedValue = Number(nextValue)
+                              if (!Number.isInteger(parsedValue) || parsedValue < 1) {
+                                return
+                              }
+
+                              updateDraftCombination((current) => ({
+                                ...current,
+                                symbols: current.symbols.map((entry) =>
+                                  entry.id === symbol.id
+                                    ? {
+                                        ...entry,
+                                        triggerThreshold: parsedValue,
+                                      }
+                                    : entry,
+                                ),
+                              }))
+                            }}
+                            onBlur={() => {
+                              const rawValue = draftInputValues[thresholdInputKey]
+                              if (rawValue === undefined) {
+                                return
+                              }
+
+                              let nextThreshold = symbol.triggerThreshold
+                              if (rawValue.trim() === '' || isTransientNumberInput(rawValue)) {
+                                nextThreshold = null
+                              } else {
+                                const parsedValue = Number(rawValue)
+                                if (Number.isInteger(parsedValue) && parsedValue >= 1) {
+                                  nextThreshold = parsedValue
+                                }
+                              }
+
+                              setDraftInputValues((current) => {
+                                const nextInputs = { ...current }
+                                delete nextInputs[thresholdInputKey]
+                                return nextInputs
+                              })
+
+                              updateDraftCombination((current) => ({
+                                ...current,
+                                symbols: current.symbols.map((entry) =>
+                                  entry.id === symbol.id
+                                    ? {
+                                        ...entry,
+                                        triggerThreshold: nextThreshold,
+                                      }
+                                    : entry,
+                                ),
+                              }))
+                            }}
+                          />
+                        )
+                      })()}
                       {combinationModal.draft.tiers.map((tier) => {
                         const rewardEntry = symbol.rewards.find((entry) => entry.tierId === tier.id)
                         const rewardInputKey = `${symbol.id}:${tier.id}:reward`

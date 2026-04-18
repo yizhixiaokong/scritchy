@@ -3,6 +3,7 @@ export type LuckProbabilityMap = Record<string, string>
 export type SymbolConfig = {
   id: string
   name: string
+  triggerThreshold: number | null
   probabilityByLuck: LuckProbabilityMap
   rewards: SymbolReward[]
 }
