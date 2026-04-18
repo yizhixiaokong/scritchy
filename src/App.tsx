@@ -235,6 +235,12 @@ function isTransientNumberInput(value: string) {
   return value === '' || value === '-' || value === '.' || value === '-.'
 }
 
+function preventWheelValueChange(event: React.WheelEvent<HTMLInputElement>) {
+  if (document.activeElement === event.currentTarget) {
+    event.currentTarget.blur()
+  }
+}
+
 function areCombinationConfigsEqual(left: CombinationConfig, right: CombinationConfig) {
   return JSON.stringify(left) === JSON.stringify(right)
 }
@@ -833,6 +839,7 @@ function App() {
               type="number"
               step="0.1"
               value={settings.rewardMultiplierPercent}
+              onWheel={preventWheelValueChange}
               onChange={(event) =>
                 setSettings((current) => ({
                   ...current,
@@ -1021,11 +1028,11 @@ function App() {
                 </label>
                 <label>
                   <span>购卡成本</span>
-                  <input type="number" min="0" step="0.01" value={combinationModal.draft.cost} onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) }))} />
+                  <input type="number" min="0" step="0.01" value={combinationModal.draft.cost} onWheel={preventWheelValueChange} onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) }))} />
                 </label>
                 <label>
                   <span>卡面数量</span>
-                  <input type="number" min="1" step="1" value={combinationModal.draft.scratchCount} onChange={(event) => updateDraftCombination((current) => ({ ...current, scratchCount: Number(event.target.value) }))} />
+                  <input type="number" min="1" step="1" value={combinationModal.draft.scratchCount} onWheel={preventWheelValueChange} onChange={(event) => updateDraftCombination((current) => ({ ...current, scratchCount: Number(event.target.value) }))} />
                 </label>
               </div>
 
@@ -1060,7 +1067,7 @@ function App() {
                     <div key={tier.id} className="tier-item">
                       <label>
                         <span>相同图案数量</span>
-                        <input type="number" min="1" step="1" value={tier.matchCount} onChange={(event) => updateDraftCombination((current) => ({ ...current, tiers: current.tiers.map((entry) => entry.id === tier.id ? { ...entry, matchCount: Number(event.target.value) } : entry) }))} />
+                        <input type="number" min="1" step="1" value={tier.matchCount} onWheel={preventWheelValueChange} onChange={(event) => updateDraftCombination((current) => ({ ...current, tiers: current.tiers.map((entry) => entry.id === tier.id ? { ...entry, matchCount: Number(event.target.value) } : entry) }))} />
                       </label>
                       <button
                         className="text-button danger"
@@ -1123,7 +1130,7 @@ function App() {
                 </div>
                 <div className="section-header subtle-header">
                   <div>
-                    <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。支持 0 到 100 的小数，例如 42.2 表示 42.2%。</p>
+                    <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。裸数字统一按百分比解释，例如 42.2 表示 42.2%，0.1 表示 0.1%。</p>
                   </div>
                   <button
                     className="secondary-button small"
@@ -1163,7 +1170,8 @@ function App() {
                         max="100"
                         step="0.01"
                         value={symbol.probabilityByLuck[String(editingLuckLevel)] ?? '0'}
-                        placeholder="例如 42.2"
+                        placeholder="例如 42.2 或 0.1"
+                        onWheel={preventWheelValueChange}
                         onChange={(event) =>
                           updateDraftCombination((current) => ({
                             ...current,

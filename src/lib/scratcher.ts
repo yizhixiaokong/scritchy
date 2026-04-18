@@ -50,10 +50,6 @@ export function parseProbabilityInput(input: string): number | null {
     return null
   }
 
-  if (normalized.includes('.')) {
-    return numeric >= 0 && numeric <= 1 ? numeric : numeric / 100
-  }
-
   return numeric / 100
 }
 
