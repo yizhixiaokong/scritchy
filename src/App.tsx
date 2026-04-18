@@ -110,7 +110,7 @@ function App() {
         return current
       }
 
-      return combinations[0].id
+      return null
     })
   }, [combinations])
 
@@ -139,6 +139,7 @@ function App() {
       const imported = await importCombinations(file)
       startTransition(() => {
         setCombinations(imported)
+        setExpandedCombinationId(null)
         setNotice(`已导入 ${imported.length} 个组合。`)
       })
     } catch (error) {
@@ -178,10 +179,23 @@ function App() {
 
       <section className="toolbar">
         <div className="toolbar-group">
-          <button className="primary-button" onClick={() => setCombinations((current) => [...current, createBlankCombination()])}>
+          <button
+            className="primary-button"
+            onClick={() => {
+              const nextCombination = createBlankCombination()
+              setCombinations((current) => [...current, nextCombination])
+              setExpandedCombinationId(nextCombination.id)
+            }}
+          >
             新增组合
           </button>
-          <button className="secondary-button" onClick={() => setCombinations(createExamples())}>
+          <button
+            className="secondary-button"
+            onClick={() => {
+              setCombinations(createExamples())
+              setExpandedCombinationId(null)
+            }}
+          >
             重置示例
           </button>
         </div>
@@ -268,14 +282,30 @@ function App() {
                 </div>
                 <div className="card-actions compact-actions">
                   <button className="secondary-button small" onClick={() => setExpandedCombinationId((current) => current === combination.id ? null : combination.id)}>
-                    {expandedCombinationId === combination.id ? '收起编辑' : '展开编辑'}
+                    {expandedCombinationId === combination.id ? '完成编辑' : '编辑'}
                   </button>
-                  <button className="text-button" onClick={() => setCombinations((current) => [...current, cloneCombination(combination)])}>
+                  <button
+                    className="text-button"
+                    onClick={() => {
+                      const clonedCombination = cloneCombination(combination)
+                      setCombinations((current) => [...current, clonedCombination])
+                      setExpandedCombinationId(clonedCombination.id)
+                    }}
+                  >
                     复制
                   </button>
                   <button
                     className="text-button danger"
-                    onClick={() => setCombinations((current) => (current.length === 1 ? current : current.filter((entry) => entry.id !== combination.id)))}
+                    onClick={() => {
+                      if (combinations.length === 1) {
+                        return
+                      }
+
+                      setCombinations((current) => current.filter((entry) => entry.id !== combination.id))
+                      if (expandedCombinationId === combination.id) {
+                        setExpandedCombinationId(null)
+                      }
+                    }}
                   >
                     删除
                   </button>
