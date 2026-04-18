@@ -117,33 +117,6 @@ function createBlankCombination(luckLevels: number[]): CombinationConfig {
   }
 }
 
-function cloneCombination(combination: CombinationConfig): CombinationConfig {
-  const tierMap = new Map<string, string>()
-  const tiers = combination.tiers.map((tier) => {
-    const nextId = createId('tier')
-    tierMap.set(tier.id, nextId)
-    return { ...tier, id: nextId }
-  })
-
-  const symbols = combination.symbols.map((symbol) => ({
-    ...symbol,
-    id: createId('symbol'),
-    probabilityByLuck: { ...symbol.probabilityByLuck },
-    rewards: symbol.rewards.map((rewardEntry) => ({
-      tierId: tierMap.get(rewardEntry.tierId) ?? tiers[0].id,
-      reward: rewardEntry.reward,
-    })),
-  }))
-
-  return {
-    ...combination,
-    id: createId('combo'),
-    name: `${combination.name} 副本`,
-    tiers,
-    symbols,
-  }
-}
-
 function createDefaultRewardEntries(tiers: MatchTier[]) {
   return tiers.map((tier) => ({ tierId: tier.id, reward: 0 }))
 }
@@ -323,21 +296,94 @@ function getCombinationBadges(combination: CombinationConfig, result: Calculatio
   }
 
   const hasPenalty = combination.symbols.some((symbol) => symbol.rewards.some((rewardEntry) => rewardEntry.reward < 0))
-  const lossProbability = result.payoutDistribution
-    .filter((bucket) => bucket.reward - combination.cost < 0)
+  const netPayoutDistribution = result.payoutDistribution.map((bucket) => ({
+    net: bucket.reward - combination.cost,
+    probability: bucket.probability,
+  }))
+  const lossProbability = netPayoutDistribution
+    .filter((bucket) => bucket.net < 0)
     .reduce((sum, bucket) => sum + bucket.probability, 0)
-  const penaltyHitProbability = result.payoutDistribution
-    .filter((bucket) => bucket.reward < 0)
+  const extraLossProbability = netPayoutDistribution
+    .filter((bucket) => bucket.net < -combination.cost)
     .reduce((sum, bucket) => sum + bucket.probability, 0)
-  const volatilityRatio = combination.cost > 0 ? result.maxReward / combination.cost : result.maxReward
+  const profitProbability = netPayoutDistribution
+    .filter((bucket) => bucket.net > 0)
+    .reduce((sum, bucket) => sum + bucket.probability, 0)
+  const solidProfitThreshold = combination.cost > 0 ? combination.cost * 0.5 : 1
+  const solidProfitProbability = netPayoutDistribution
+    .filter((bucket) => bucket.net >= solidProfitThreshold)
+    .reduce((sum, bucket) => sum + bucket.probability, 0)
+  const worstNet = netPayoutDistribution.reduce((currentWorst, bucket) => Math.min(currentWorst, bucket.net), 0)
+  const worstLossRatio = combination.cost > 0 ? Math.abs(Math.min(worstNet, 0)) / combination.cost : Math.abs(Math.min(worstNet, 0))
+  const profitBufferRatio = combination.cost > 0 ? result.expectedNet / combination.cost : result.expectedNet
+
+  let riskScore = 0
+
+  if (result.expectedNet < 0) {
+    riskScore += 4
+  } else if (profitBufferRatio < 0.15) {
+    riskScore += 1
+  }
+
+  if (lossProbability >= 0.65) {
+    riskScore += 4
+  } else if (lossProbability >= 0.4) {
+    riskScore += 3
+  } else if (lossProbability >= 0.22) {
+    riskScore += 2
+  } else if (lossProbability >= 0.1) {
+    riskScore += 1
+  }
+
+  if (extraLossProbability >= 0.2) {
+    riskScore += 3
+  } else if (extraLossProbability >= 0.08) {
+    riskScore += 2
+  } else if (extraLossProbability >= 0.03) {
+    riskScore += 1
+  }
+
+  if (worstLossRatio >= 2.5) {
+    riskScore += 2
+  } else if (worstLossRatio >= 1.5) {
+    riskScore += 1
+  }
+
+  if (profitProbability >= 0.75) {
+    riskScore -= 2
+  } else if (profitProbability >= 0.55) {
+    riskScore -= 1
+  }
+
+  if (solidProfitProbability >= 0.35) {
+    riskScore -= 1
+  }
+
+  if (profitBufferRatio >= 1.5) {
+    riskScore -= 2
+  } else if (profitBufferRatio >= 0.5) {
+    riskScore -= 1
+  }
+
+  riskScore = Math.max(0, riskScore)
 
   let riskLabel = '低风险'
   let riskTone: ComboBadge['tone'] = 'good'
 
-  if (lossProbability >= 0.75 || penaltyHitProbability >= 0.18 || volatilityRatio >= 5) {
+  const isHighRisk =
+    result.expectedNet < 0 ||
+    lossProbability >= 0.65 ||
+    (lossProbability >= 0.4 && extraLossProbability >= 0.08) ||
+    riskScore >= 6
+
+  const isMediumRisk =
+    !isHighRisk &&
+    (lossProbability >= 0.22 || extraLossProbability >= 0.03 || worstLossRatio >= 1.5 || riskScore >= 3)
+
+  if (isHighRisk) {
     riskLabel = '高风险'
     riskTone = 'bad'
-  } else if (lossProbability >= 0.45 || penaltyHitProbability >= 0.06 || volatilityRatio >= 2.5) {
+  } else if (isMediumRisk) {
     riskLabel = '中风险'
     riskTone = 'warn'
   }
@@ -748,7 +794,20 @@ function App() {
           <article key={combination.id} className={`combo-card ${combination.enabled ? '' : 'is-disabled'}`}>
             <div className="combo-summary">
               <div className="summary-main">
-                <span className="card-tag">组合编辑</span>
+                <div className="summary-heading">
+                  <span className="card-tag">组合编辑</span>
+                  <label className="toggle-switch toggle-switch-top" aria-label={`${combination.name || '当前组合'}启用状态`}>
+                    <input
+                      type="checkbox"
+                      checked={combination.enabled}
+                      onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, enabled: event.target.checked }))}
+                    />
+                    <span className="toggle-track">
+                      <span className="toggle-thumb" />
+                    </span>
+                    <span className="toggle-label">{combination.enabled ? '已启用' : '已停用'}</span>
+                  </label>
+                </div>
                 <h2>{combination.name || '未命名组合'}</h2>
                 <p className="summary-copy">{combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位 · 当前按 {getLuckLevelLabel(settings.luckLevel)}</p>
                 <div className="summary-badges">
@@ -800,34 +859,18 @@ function App() {
                   </article>
                 </div>
                 <div className="card-actions compact-actions">
-                  <label className="toggle-switch" aria-label={`${combination.name || '当前组合'}启用状态`}>
-                    <input
-                      type="checkbox"
-                      checked={combination.enabled}
-                      onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, enabled: event.target.checked }))}
-                    />
-                    <span className="toggle-track">
-                      <span className="toggle-thumb" />
-                    </span>
-                    <span className="toggle-label">{combination.enabled ? '已启用' : '已停用'}</span>
-                  </label>
-                  <button className="secondary-button small" onClick={() => openEditModal(combination)}>
-                    编辑
-                  </button>
-                  <button
-                    className="text-button"
-                    onClick={() => {
-                      const clonedCombination = cloneCombination(combination)
-                      setCombinations((current) => [...current, clonedCombination])
-                      openEditModal(clonedCombination)
-                    }}
-                  >
-                    复制
+                  <button className="primary-button action-edit-button" onClick={() => openEditModal(combination)}>
+                    编辑组合
                   </button>
                   <button
                     className="text-button danger"
                     onClick={() => {
                       if (combinations.length === 1) {
+                        return
+                      }
+
+                      const confirmed = window.confirm(`确定删除组合“${combination.name || '未命名组合'}”吗？`)
+                      if (!confirmed) {
                         return
                       }
 

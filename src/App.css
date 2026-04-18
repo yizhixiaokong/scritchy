@@ -412,12 +412,14 @@
   align-items: stretch;
 }
 
+.summary-main {
+  position: relative;
+  padding-right: 170px;
+}
+
 .summary-column {
   align-content: start;
 }
-  .cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
 .summary-column-meta {
   gap: 14px;
@@ -432,6 +434,10 @@
 .summary-warning {
   margin: 8px 0 0;
   color: var(--muted);
+}
+
+.summary-heading {
+  display: block;
 }
 
 .summary-badges {
@@ -549,12 +555,21 @@
 }
 
 .compact-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+  gap: 16px;
   margin-top: auto;
   padding-top: 4px;
+}
+
+.action-edit-button {
+  min-height: 52px;
+  padding: 0 24px;
+  border-radius: 18px;
+  justify-self: start;
+  font-size: 1rem;
+  font-weight: 800;
 }
 
 .combo-card {
@@ -803,6 +818,22 @@ select:focus {
   cursor: pointer;
 }
 
+.toggle-switch-top {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 8px 10px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(104, 90, 74, 0.1);
+}
+
+@media (max-width: 1100px) {
+  .cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .toggle-switch input {
   position: absolute;
   opacity: 0;
@@ -909,7 +940,26 @@ select:focus {
   }
 
   .compact-actions {
-    justify-content: stretch;
+    grid-template-columns: 1fr;
+  }
+
+  .action-edit-button {
+    width: 100%;
+    justify-self: stretch;
+  }
+
+  .summary-main {
+    padding-right: 0;
+    padding-top: 72px;
+  }
+
+  .summary-heading {
+    display: block;
+  }
+
+  .toggle-switch-top {
+    right: auto;
+    left: 0;
   }
 
   .small-stepper {
