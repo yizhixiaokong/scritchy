@@ -1297,10 +1297,12 @@ function App() {
                 ))}
                 <article className="combo-card combo-card-add" aria-label="新增组合占位卡片">
                   <button className="add-card-button" onClick={() => openCreateModal(group.id)} aria-label="新增组合">
+                    <span className="add-card-kicker">Create</span>
                     <span className="add-card-plus">
                       <AddCombinationIcon />
                     </span>
                     <span className="add-card-text">新增组合</span>
+                    <span className="add-card-subtitle">从空白配置开始，添加新的刮法、档位和奖惩规则</span>
                   </button>
                 </article>
               </div> : null}
