@@ -358,10 +358,17 @@ export function exportCombinations(groups: CombinationGroup[], combinations: Com
     type: 'application/json',
   })
 
+  const now = new Date()
+  const timestamp = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-') + `-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`
+
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `scritchy-combinations-${new Date().toISOString().slice(0, 10)}.json`
+  anchor.download = `scritchy-combinations-${timestamp}.json`
   anchor.click()
   URL.revokeObjectURL(url)
 }
