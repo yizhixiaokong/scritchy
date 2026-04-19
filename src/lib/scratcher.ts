@@ -1,4 +1,4 @@
-import { applyCardLevelToReward } from './gameConfig'
+import { applyCardLevelToReward, MAX_CARD_LEVEL, normalizeCardLevel } from './gameConfig'
 import type { AmountUnit, CalculationDetailLevel, CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig, SymbolReward, SymbolRewardMode } from '../types'
 
 const EPSILON = 1e-12
@@ -168,7 +168,7 @@ function getScaledRewardValue(rewardEntry: SymbolReward, cardLevel: number, glob
     return rewardEntry.reward
   }
 
-  return applyCardLevelToReward(rewardEntry.reward, cardLevel) * globalRewardScale
+  return applyCardLevelToReward(rewardEntry.reward, normalizeCardLevel(cardLevel)) * globalRewardScale
 }
 
 function normalizeTriggerCount(triggerCount: number | null | undefined) {
@@ -328,8 +328,8 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
     issues.push('卡面数量必须是大于等于 1 的整数。')
   }
 
-  if (!Number.isInteger(config.cardLevel) || config.cardLevel < 0) {
-    issues.push('卡面等级必须是大于等于 0 的整数。')
+  if (!Number.isInteger(config.cardLevel) || config.cardLevel < 0 || config.cardLevel > MAX_CARD_LEVEL) {
+    issues.push(`卡面等级必须是 0 到 ${MAX_CARD_LEVEL} 之间的整数。`)
   }
 
   if (config.symbols.length < 2) {

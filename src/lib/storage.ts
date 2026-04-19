@@ -1,8 +1,8 @@
 import {
-  DEFAULT_CARD_LEVEL,
   DEFAULT_GLOBAL_MULTIPLIER,
   DEFAULT_LUCK_LEVEL,
   DEFAULT_LUCK_LEVELS,
+  normalizeCardLevel,
   normalizeLuckLevels,
 } from './gameConfig'
 import type { AmountUnit, AppSettings, CombinationConfig, CombinationGroup, LuckProbabilityMap, MatchTier, SymbolReward, SymbolRewardMode } from '../types'
@@ -180,10 +180,7 @@ function normalizeCombination(combination: LegacyCombinationConfig, fallbackGrou
     enabled: typeof combination.enabled === 'boolean' ? combination.enabled : true,
     cost: combination.cost,
     scratchCount: combination.scratchCount,
-    cardLevel:
-      Number.isInteger(combination.cardLevel) && (combination.cardLevel ?? -1) >= 0
-        ? (combination.cardLevel as number)
-        : DEFAULT_CARD_LEVEL,
+    cardLevel: normalizeCardLevel(combination.cardLevel),
     tiers: fallbackTiers,
     symbols: combination.symbols.map((symbol) => ({
       id: symbol.id,

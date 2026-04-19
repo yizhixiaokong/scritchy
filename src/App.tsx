@@ -4,9 +4,11 @@ import {
   DEFAULT_CARD_LEVEL,
   DEFAULT_LUCK_LEVEL,
   DEFAULT_LUCK_LEVELS,
+  MAX_CARD_LEVEL,
   getCardLevelLabel,
   getCardLevelMultiplier,
   getLuckLevelLabel,
+  normalizeCardLevel,
 } from './lib/gameConfig'
 import { buildCalculationCacheKey, calculateCombinationCached, formatCompactCurrency, formatCurrency, formatCurrencyByUnit, formatPercent, getAmountUnitScale } from './lib/scratcher'
 import {
@@ -1305,7 +1307,8 @@ function App() {
                         <div className="level-stepper-vertical">
                           <button
                             className="secondary-button small level-arrow-button"
-                            onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: current.cardLevel + 1 }))}
+                            onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: normalizeCardLevel(current.cardLevel + 1) }))}
+                            disabled={combination.cardLevel >= MAX_CARD_LEVEL}
                             aria-label="提升卡面等级"
                           >
                             <span className="level-arrow level-arrow-up" aria-hidden="true">
@@ -1314,7 +1317,7 @@ function App() {
                           </button>
                           <button
                             className="secondary-button small level-arrow-button"
-                            onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.max(0, current.cardLevel - 1) }))}
+                            onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: normalizeCardLevel(current.cardLevel - 1) }))}
                             disabled={combination.cardLevel <= 0}
                             aria-label="降低卡面等级"
                           >
@@ -1946,7 +1949,7 @@ function App() {
                 <div className="section-header compact">
                   <div>
                     <h3>计算结果</h3>
-                    <p>当前按 {getLuckLevelLabel(settings.luckLevel)}、{getCardLevelLabel(combinationModal.draft.cardLevel)} 和全局倍率 {settings.rewardMultiplierPercent}% 计算。</p>
+                    <p>当前按 {getLuckLevelLabel(settings.luckLevel)}、{getCardLevelLabel(normalizeCardLevel(combinationModal.draft.cardLevel))} 和全局倍率 {settings.rewardMultiplierPercent}% 计算。</p>
                   </div>
                   <div className="toolbar-group">
                     <span className="chip">状态数 {(draftSummaryResult?.stateCount ?? 0).toLocaleString()}</span>
