@@ -17,8 +17,11 @@ export type SymbolConfig = {
   rewards: SymbolReward[]
 }
 
+export type SymbolRewardMode = 'amount' | 'multiplier'
+
 export type SymbolReward = {
   tierId: string
+  rewardType?: SymbolRewardMode
   reward: number
 }
 

@@ -5,7 +5,7 @@ import {
   DEFAULT_LUCK_LEVELS,
   normalizeLuckLevels,
 } from './gameConfig'
-import type { AmountUnit, AppSettings, CombinationConfig, CombinationGroup, LuckProbabilityMap, MatchTier, SymbolReward } from '../types'
+import type { AmountUnit, AppSettings, CombinationConfig, CombinationGroup, LuckProbabilityMap, MatchTier, SymbolReward, SymbolRewardMode } from '../types'
 
 const STORAGE_KEY = 'scritchy-combinations'
 const GROUPS_STORAGE_KEY = 'scritchy-groups'
@@ -126,11 +126,18 @@ function normalizeRepeatable(symbol: LegacySymbolConfig) {
   return false
 }
 
+function normalizeRewardMode(rewardEntry: SymbolReward): SymbolRewardMode {
+  return rewardEntry.rewardType === 'multiplier' ? 'multiplier' : 'amount'
+}
+
 function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], legacyRules: LegacyPrizeRule[]) {
-  const rewardMap = new Map<string, number>()
+  const rewardMap = new Map<string, { reward: number; rewardType: SymbolRewardMode }>()
 
   symbol.rewards?.forEach((rewardEntry) => {
-    rewardMap.set(rewardEntry.tierId, rewardEntry.reward)
+    rewardMap.set(rewardEntry.tierId, {
+      reward: rewardEntry.reward,
+      rewardType: normalizeRewardMode(rewardEntry),
+    })
   })
 
   legacyRules
@@ -138,14 +145,22 @@ function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], 
     .forEach((rule) => {
       const matchingTier = tiers.find((tier) => tier.matchCount === rule.matchCount)
       if (matchingTier) {
-        rewardMap.set(matchingTier.id, rule.reward)
+        rewardMap.set(matchingTier.id, {
+          reward: rule.reward,
+          rewardType: 'amount',
+        })
       }
     })
 
-  return tiers.map((tier) => ({
-    tierId: tier.id,
-    reward: rewardMap.get(tier.id) ?? 0,
-  }))
+  return tiers.map((tier) => {
+    const normalizedReward = rewardMap.get(tier.id)
+
+    return {
+      tierId: tier.id,
+      rewardType: normalizedReward?.rewardType ?? 'amount',
+      reward: normalizedReward?.reward ?? 0,
+    }
+  })
 }
 
 function normalizeCombination(combination: LegacyCombinationConfig, fallbackGroupId: string): CombinationConfig {

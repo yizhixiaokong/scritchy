@@ -1,5 +1,5 @@
 import { applyCardLevelToReward } from './gameConfig'
-import type { AmountUnit, CalculationDetailLevel, CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig } from '../types'
+import type { AmountUnit, CalculationDetailLevel, CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig, SymbolReward, SymbolRewardMode } from '../types'
 
 const EPSILON = 1e-12
 const MAX_STATE_COUNT = 250000
@@ -142,17 +142,33 @@ export function parseProbabilityInput(input: string): number | null {
 function buildRuleLabel(
   tier: MatchTier,
   symbolName: string,
-  reward: number,
+  rewardEntry: SymbolReward,
+  displayValue: number,
   triggerCount: number | null,
   isRepeatable: boolean,
 ) {
   const effectiveTriggerCount = triggerCount ?? tier.matchCount
+  const rewardLabel = getRewardMode(rewardEntry) === 'multiplier'
+    ? `${trimTrailingZeros(displayValue.toFixed(2))}x`
+    : formatCurrency(displayValue)
 
   if (isRepeatable) {
-    return `${symbolName} 每满 ${effectiveTriggerCount} 个 -> ${formatCurrency(reward)}`
+    return `${symbolName} 每满 ${effectiveTriggerCount} 个 -> ${rewardLabel}`
   }
 
-  return `${symbolName} 达到 ${effectiveTriggerCount} 个至多触发一次 -> ${formatCurrency(reward)}`
+  return `${symbolName} 达到 ${effectiveTriggerCount} 个至多触发一次 -> ${rewardLabel}`
+}
+
+function getRewardMode(rewardEntry: SymbolReward): SymbolRewardMode {
+  return rewardEntry.rewardType === 'multiplier' ? 'multiplier' : 'amount'
+}
+
+function getScaledRewardValue(rewardEntry: SymbolReward, cardLevel: number, globalRewardScale: number) {
+  if (getRewardMode(rewardEntry) === 'multiplier') {
+    return rewardEntry.reward
+  }
+
+  return applyCardLevelToReward(rewardEntry.reward, cardLevel) * globalRewardScale
 }
 
 function normalizeTriggerCount(triggerCount: number | null | undefined) {
@@ -247,9 +263,12 @@ function getSymbolCap(symbol: SymbolConfig, tiers: MatchTier[], scratchCount: nu
 }
 
 type SymbolRewardTable = {
-  totalByCount: number[]
-  manualByCount: number[]
-  contributionByRewardAndCount: number[][]
+  amountByCount: number[]
+  multiplierByCount: number[]
+  manualAmountByCount: number[]
+  manualMultiplierByCount: number[]
+  amountContributionByRewardAndCount: number[][]
+  multiplierFactorByRewardAndCount: number[][]
 }
 
 export function buildCalculationCacheKey(config: CombinationConfig, options: CalculationOptions) {
@@ -282,6 +301,9 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
   const includeManualOpenMetrics = true
   const includeManualOpenDistribution = detailLevel === 'full'
   const allowApproximation = detailLevel === 'summary'
+  const hasMultiplierRewards = config.symbols.some((symbol) =>
+    symbol.rewards.some((rewardEntry) => getRewardMode(rewardEntry) === 'multiplier'),
+  )
 
   const issues: string[] = []
   const parsedProbabilities = config.symbols.map((symbol) =>
@@ -373,6 +395,9 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
       if (!Number.isFinite(rewardEntry.reward)) {
         issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”的档位奖励必须是有效数字。`)
       }
+      if (getRewardMode(rewardEntry) === 'multiplier' && rewardEntry.reward < 0) {
+        issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”的倍率必须大于等于 0。`)
+      }
       if (rewardTierSet.has(rewardEntry.tierId)) {
         issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”的档位奖励重复。`)
       }
@@ -409,15 +434,13 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
     suffixProbabilitySums[index] = probabilityValues[index] + (suffixProbabilitySums[index + 1] ?? 0)
   }
   const rewardTables: SymbolRewardTable[] = config.symbols.map((symbol) => {
-    const contributionByRewardAndCount = includeRuleSummaries
+    const amountContributionByRewardAndCount = includeRuleSummaries
       ? symbol.rewards.map((rewardEntry) => {
           const tier = tierMap.get(rewardEntry.tierId)
-          const scaledReward = tier
-            ? applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
-            : 0
+          const scaledReward = tier ? getScaledRewardValue(rewardEntry, config.cardLevel, globalRewardScale) : 0
 
           return Array.from({ length: config.scratchCount + 1 }, (_, count) => {
-            if (!tier) {
+            if (!tier || getRewardMode(rewardEntry) !== 'amount') {
               return 0
             }
 
@@ -425,33 +448,70 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
           })
         })
       : []
-    const totalByCount = Array.from({ length: config.scratchCount + 1 }, (_, count) =>
-      (contributionByRewardAndCount.length > 0
-        ? contributionByRewardAndCount.reduce((sum, entries) => sum + entries[count], 0)
+    const multiplierFactorByRewardAndCount = includeRuleSummaries
+      ? symbol.rewards.map((rewardEntry) => {
+          const tier = tierMap.get(rewardEntry.tierId)
+          const scaledReward = tier ? getScaledRewardValue(rewardEntry, config.cardLevel, globalRewardScale) : 1
+
+          return Array.from({ length: config.scratchCount + 1 }, (_, count) => {
+            if (!tier || getRewardMode(rewardEntry) !== 'multiplier') {
+              return 1
+            }
+
+            const triggerTimes = getRewardTriggerCount(symbol.triggerCount, symbol.isRepeatable, count, tier.matchCount)
+            return scaledReward ** triggerTimes
+          })
+        })
+      : []
+    const amountByCount = Array.from({ length: config.scratchCount + 1 }, (_, count) =>
+      (amountContributionByRewardAndCount.length > 0
+        ? amountContributionByRewardAndCount.reduce((sum, entries) => sum + entries[count], 0)
         : symbol.rewards.reduce((sum, rewardEntry) => {
             const tier = tierMap.get(rewardEntry.tierId)
-            if (!tier) {
+          if (!tier || getRewardMode(rewardEntry) !== 'amount') {
               return sum
             }
 
-            const scaledReward = applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
+          const scaledReward = getScaledRewardValue(rewardEntry, config.cardLevel, globalRewardScale)
             return sum + getRewardTriggerCount(symbol.triggerCount, symbol.isRepeatable, count, tier.matchCount) * scaledReward
           }, 0)),
     )
-    const manualByCount = new Array(config.scratchCount + 1).fill(0)
+    const multiplierByCount = Array.from({ length: config.scratchCount + 1 }, (_, count) =>
+      (multiplierFactorByRewardAndCount.length > 0
+        ? multiplierFactorByRewardAndCount.reduce((product, entries) => product * entries[count], 1)
+        : symbol.rewards.reduce((product, rewardEntry) => {
+            const tier = tierMap.get(rewardEntry.tierId)
+            if (!tier || getRewardMode(rewardEntry) !== 'multiplier') {
+              return product
+            }
 
-    if (includeManualOpenMetrics) {
+            const scaledReward = getScaledRewardValue(rewardEntry, config.cardLevel, globalRewardScale)
+            const triggerTimes = getRewardTriggerCount(symbol.triggerCount, symbol.isRepeatable, count, tier.matchCount)
+            return product * (scaledReward ** triggerTimes)
+          }, 1)),
+    )
+    const manualAmountByCount = hasMultiplierRewards
+      ? [...amountByCount]
+      : new Array(config.scratchCount + 1).fill(0)
+    const manualMultiplierByCount = hasMultiplierRewards
+      ? [...multiplierByCount]
+      : new Array(config.scratchCount + 1).fill(1)
+
+    if (includeManualOpenMetrics && !hasMultiplierRewards) {
       let bestReward = Number.NEGATIVE_INFINITY
       for (let count = 0; count <= config.scratchCount; count += 1) {
-        bestReward = Math.max(bestReward, totalByCount[count])
-        manualByCount[count] = Number.isFinite(bestReward) ? bestReward : 0
+        bestReward = Math.max(bestReward, amountByCount[count])
+        manualAmountByCount[count] = Number.isFinite(bestReward) ? bestReward : 0
       }
     }
 
     return {
-      totalByCount,
-      manualByCount,
-      contributionByRewardAndCount,
+      amountByCount,
+      multiplierByCount,
+      manualAmountByCount,
+      manualMultiplierByCount,
+      amountContributionByRewardAndCount,
+      multiplierFactorByRewardAndCount,
     }
   })
   const defaultSummaries = includeRuleSummaries
@@ -461,7 +521,8 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
           label: buildRuleLabel(
             tierMap.get(rewardEntry.tierId) ?? config.tiers[0],
             names[symbolIndexMap.get(symbol.id) ?? 0] || '未知符号',
-            applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
+            rewardEntry,
+            getScaledRewardValue(rewardEntry, config.cardLevel, globalRewardScale),
             normalizeTriggerCount(symbol.triggerCount),
             symbol.isRepeatable,
           ),
@@ -500,36 +561,75 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
   let prunedProbabilityMass = 0
 
   const calculateStateReward = () => {
-    let totalReward = 0
-    let manualOpenReward = 0
+    let totalAmount = 0
+    let totalMultiplier = 1
+    let manualOpenAmount = 0
+    let manualOpenMultiplier = 1
 
     for (let symbolIndex = 0; symbolIndex < config.symbols.length; symbolIndex += 1) {
-      totalReward += rewardTables[symbolIndex].totalByCount[counts[symbolIndex]]
+      totalAmount += rewardTables[symbolIndex].amountByCount[counts[symbolIndex]]
+      totalMultiplier *= rewardTables[symbolIndex].multiplierByCount[counts[symbolIndex]]
       if (includeManualOpenMetrics) {
-        manualOpenReward += rewardTables[symbolIndex].manualByCount[counts[symbolIndex]]
+        manualOpenAmount += rewardTables[symbolIndex].manualAmountByCount[counts[symbolIndex]]
+        manualOpenMultiplier *= rewardTables[symbolIndex].manualMultiplierByCount[counts[symbolIndex]]
       }
     }
 
-    return { totalReward, manualOpenReward }
+    return {
+      totalAmount,
+      totalMultiplier,
+      totalReward: totalAmount * totalMultiplier,
+      manualOpenReward: manualOpenAmount * manualOpenMultiplier,
+    }
   }
 
-  const evaluateState = (probability: number, totalReward: number, manualOpenReward: number) => {
+  const evaluateState = (probability: number, totalAmount: number, totalReward: number, manualOpenReward: number) => {
     if (includeRuleSummaries) {
+      const multiplierEntries = config.symbols.flatMap((symbol, symbolIndex) =>
+        symbol.rewards
+          .map((rewardEntry, rewardIndex) => ({
+            rewardEntry,
+            ruleKey: `${symbol.id}:${rewardEntry.tierId}`,
+            factorContribution: rewardTables[symbolIndex].multiplierFactorByRewardAndCount[rewardIndex]?.[counts[symbolIndex]] ?? 1,
+          }))
+          .filter(({ rewardEntry, factorContribution }) => getRewardMode(rewardEntry) === 'multiplier' && Math.abs(factorContribution - 1) > EPSILON),
+      )
+      const uplift = totalReward - totalAmount
+      const multiplierWeightTotal = multiplierEntries.reduce(
+        (sum, entry) => sum + Math.abs(Math.log(Math.max(entry.factorContribution, EPSILON))),
+        0,
+      )
+
       for (let symbolIndex = 0; symbolIndex < config.symbols.length; symbolIndex += 1) {
         const symbol = config.symbols[symbolIndex]
         for (let rewardIndex = 0; rewardIndex < symbol.rewards.length; rewardIndex += 1) {
           const rewardEntry = symbol.rewards[rewardIndex]
-          const contribution = rewardTables[symbolIndex].contributionByRewardAndCount[rewardIndex][counts[symbolIndex]]
+          const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
 
-          if (contribution === 0) {
+          if (getRewardMode(rewardEntry) === 'amount') {
+            const contribution = rewardTables[symbolIndex].amountContributionByRewardAndCount[rewardIndex][counts[symbolIndex]]
+            if (contribution === 0) {
+              continue
+            }
+
+            ruleContributionMap!.set(
+              ruleKey,
+              (ruleContributionMap!.get(ruleKey) ?? 0) + contribution * probability,
+            )
             continue
           }
 
-          const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
-          ruleContributionMap!.set(
-            ruleKey,
-            (ruleContributionMap!.get(ruleKey) ?? 0) + contribution * probability,
-          )
+          const factorContribution = rewardTables[symbolIndex].multiplierFactorByRewardAndCount[rewardIndex][counts[symbolIndex]]
+          if (Math.abs(factorContribution - 1) <= EPSILON || Math.abs(uplift) <= EPSILON) {
+            continue
+          }
+
+          const weight = Math.abs(Math.log(Math.max(factorContribution, EPSILON)))
+          const contribution = multiplierWeightTotal > EPSILON
+            ? uplift * (weight / multiplierWeightTotal)
+            : uplift / multiplierEntries.length
+
+          ruleContributionMap!.set(ruleKey, (ruleContributionMap!.get(ruleKey) ?? 0) + contribution * probability)
         }
       }
     }
@@ -563,10 +663,10 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
           return
         }
 
-        const { totalReward, manualOpenReward } = calculateStateReward()
+        const { totalAmount, totalReward, manualOpenReward } = calculateStateReward()
         maxReward = Math.max(maxReward, totalReward)
         manualOpenMaxReward = Math.max(manualOpenMaxReward, manualOpenReward)
-        evaluateState(leafProbability, totalReward, manualOpenReward)
+        evaluateState(leafProbability, totalAmount, totalReward, manualOpenReward)
         return
       }
 
@@ -665,10 +765,10 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
         counts[index] = state.counts[index]
       }
 
-      const { totalReward, manualOpenReward } = calculateStateReward()
+      const { totalAmount, totalReward, manualOpenReward } = calculateStateReward()
       maxReward = Math.max(maxReward, totalReward)
       manualOpenMaxReward = Math.max(manualOpenMaxReward, manualOpenReward)
-      evaluateState(state.probability, totalReward, manualOpenReward)
+      evaluateState(state.probability, totalAmount, totalReward, manualOpenReward)
     }
   }
 
@@ -716,7 +816,8 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
               label: buildRuleLabel(
                 tier,
                 names[symbolIndex] || '未知符号',
-                applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
+                rewardEntry,
+                getScaledRewardValue(rewardEntry, config.cardLevel, globalRewardScale),
                 normalizeTriggerCount(symbol.triggerCount),
                 symbol.isRepeatable,
               ),
