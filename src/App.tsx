@@ -56,6 +56,10 @@ function getAmountUnitLabel(unit: AmountUnit) {
   }
 }
 
+function formatMultiplierFactor(percent: number) {
+  return Number(((100 + percent) / 100).toFixed(2)).toString()
+}
+
 function ChevronIcon({ direction }: { direction: 'left' | 'right' }) {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" className="chevron-icon">
@@ -872,8 +876,11 @@ function App() {
   const modalGroup = combinationModal ? getGroupById(combinationModal.draft.groupId) : groups[0] ?? defaultSeed.groups[0]
   const modalUnit = modalGroup?.baseUnit ?? 'base'
   const modalUnitScale = getAmountUnitScale(modalUnit)
+  const globalLuckLevelCount = settings.luckLevels.length
   const maxGlobalLuckLevel = settings.luckLevels[settings.luckLevels.length - 1] ?? settings.luckLevel
   const maxEditingLuckLevel = settings.luckLevels[settings.luckLevels.length - 1] ?? editingLuckLevel
+  const multiplierDeltaLabel = `${settings.rewardMultiplierPercent >= 0 ? '+' : ''}${settings.rewardMultiplierPercent}%`
+  const multiplierFactorLabel = `x${formatMultiplierFactor(settings.rewardMultiplierPercent)}`
 
   return (
     <main className="app-shell">
@@ -977,9 +984,13 @@ function App() {
                     <ChevronIcon direction="right" />
                   </button>
                 </div>
+                <div className="global-luck-summary" aria-hidden="true">
+                  <span className="control-meta-chip">已开放 {globalLuckLevelCount} 个等级档位</span>
+                  <span className="control-meta-chip">统一影响收益、风险与对比结果</span>
+                </div>
               </div>
               <div className="control-card-footer luck-card-footer">
-                <small className="control-card-note">当前共 {settings.luckLevels.length} 个可编辑运气等级，所有组合的收益、风险和对比都按当前等级计算。</small>
+                <small className="control-card-note">调整上限后，所有组合都会同步扩展可选运气等级范围。</small>
                 <div className="level-actions control-card-actions">
                   <button className="secondary-button small" onClick={removeLuckLevel} disabled={settings.luckLevels.length <= 1}>
                     减少上限
@@ -990,12 +1001,12 @@ function App() {
                 </div>
               </div>
             </article>
-            <article className="global-control-card">
+            <article className="global-control-card global-multiplier-card">
               <div className="control-card-header">
                 <span className="control-card-label">全局倍率</span>
               </div>
-              <div className="control-card-body">
-                <div className="multiplier-row multiplier-field-wrap">
+              <div className="control-card-body multiplier-card-body">
+                <div className="multiplier-row multiplier-field-wrap global-multiplier-input">
                   <input
                     type="number"
                     step="0.1"
@@ -1009,8 +1020,16 @@ function App() {
                     }
                   />
                 </div>
+                <div className="multiplier-status-card" aria-live="polite">
+                  <span className="global-multiplier-kicker">实时奖惩系数</span>
+                  <strong>{multiplierFactorLabel}</strong>
+                  <small className="control-card-note">额外 {multiplierDeltaLabel}</small>
+                </div>
               </div>
-              <small className="control-card-note">倍率只放大奖惩，不影响成本。例如 45 表示所有奖惩额外增加 45%。</small>
+              <div className="control-card-footer multiplier-card-footer">
+                <small className="control-card-note">倍率只放大奖惩，不影响成本；当前所有组合结果会按这个系数同步更新。</small>
+                <span className="control-meta-chip">成本保持原值</span>
+              </div>
             </article>
             <article className="global-control-card restart-control-card">
               <div className="control-card-header">
@@ -1276,12 +1295,14 @@ function App() {
             </div>
           </article>
                 ))}
-                <button className="combo-card combo-card-add" onClick={() => openCreateModal(group.id)} aria-label="新增组合">
-                  <span className="add-card-plus">
-                    <AddCombinationIcon />
-                  </span>
-                  <span className="add-card-text">新增组合</span>
-                </button>
+                <article className="combo-card combo-card-add" aria-label="新增组合占位卡片">
+                  <button className="add-card-button" onClick={() => openCreateModal(group.id)} aria-label="新增组合">
+                    <span className="add-card-plus">
+                      <AddCombinationIcon />
+                    </span>
+                    <span className="add-card-text">新增组合</span>
+                  </button>
+                </article>
               </div> : null}
             </section>
           )
