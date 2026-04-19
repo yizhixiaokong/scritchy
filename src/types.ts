@@ -11,7 +11,8 @@ export type CombinationGroup = {
 export type SymbolConfig = {
   id: string
   name: string
-  triggerThreshold: number | null
+  triggerCount: number | null
+  isRepeatable: boolean
   probabilityByLuck: LuckProbabilityMap
   rewards: SymbolReward[]
 }

@@ -27,6 +27,8 @@ type LegacySymbolConfig = {
   name: string
   rewardMode?: 'set' | 'threshold'
   triggerThreshold?: number | null
+  triggerCount?: number | null
+  isRepeatable?: boolean
   probabilityInput?: string
   probabilityByLuck?: LuckProbabilityMap
   rewards?: SymbolReward[]
@@ -100,7 +102,11 @@ function normalizeProbabilityMap(symbol: LegacySymbolConfig) {
   }
 }
 
-function normalizeTriggerThreshold(symbol: LegacySymbolConfig, scratchCount: number) {
+function normalizeTriggerCount(symbol: LegacySymbolConfig, scratchCount: number) {
+  if (Number.isInteger(symbol.triggerCount) && (symbol.triggerCount ?? 0) >= 1) {
+    return Math.min(symbol.triggerCount as number, scratchCount)
+  }
+
   if (Number.isInteger(symbol.triggerThreshold) && (symbol.triggerThreshold ?? 0) >= 1) {
     return Math.min(symbol.triggerThreshold as number, scratchCount)
   }
@@ -110,6 +116,14 @@ function normalizeTriggerThreshold(symbol: LegacySymbolConfig, scratchCount: num
   }
 
   return null
+}
+
+function normalizeRepeatable(symbol: LegacySymbolConfig) {
+  if (typeof symbol.isRepeatable === 'boolean') {
+    return symbol.isRepeatable
+  }
+
+  return false
 }
 
 function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], legacyRules: LegacyPrizeRule[]) {
@@ -159,7 +173,8 @@ function normalizeCombination(combination: LegacyCombinationConfig, fallbackGrou
     symbols: combination.symbols.map((symbol) => ({
       id: symbol.id,
       name: symbol.name,
-      triggerThreshold: normalizeTriggerThreshold(symbol, combination.scratchCount),
+      triggerCount: normalizeTriggerCount(symbol, combination.scratchCount),
+      isRepeatable: normalizeRepeatable(symbol),
       probabilityByLuck: normalizeProbabilityMap(symbol),
       rewards: normalizeSymbolRewards(symbol, fallbackTiers, legacyRules),
     })),

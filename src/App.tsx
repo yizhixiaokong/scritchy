@@ -97,12 +97,14 @@ function createSymbol(
   probabilityByLuck: Record<string, string>,
   tiers: MatchTier[],
   rewards?: number[],
-  triggerThreshold: number | null = null,
+  triggerCount: number | null = null,
+  isRepeatable = false,
 ): SymbolConfig {
   return {
     id: createId('symbol'),
     name,
-    triggerThreshold,
+    triggerCount,
+    isRepeatable,
     probabilityByLuck,
     rewards: tiers.map((tier, index) => ({
       tierId: tier.id,
@@ -243,7 +245,7 @@ function shiftLuckLevel(luckLevels: number[], currentLevel: number, delta: -1 | 
 }
 
 function buildSymbolRowTemplate(tierCount: number) {
-  return `1.1fr minmax(120px, 0.9fr) minmax(150px, 0.9fr) repeat(${tierCount}, minmax(110px, 0.8fr)) auto`
+  return `1.1fr minmax(120px, 0.9fr) minmax(150px, 0.85fr) minmax(110px, 0.65fr) repeat(${tierCount}, minmax(110px, 0.8fr)) auto`
 }
 
 type ComboBadge = {
@@ -273,11 +275,11 @@ const COMBINATION_DRAFT_CACHE_TTL = 1000 * 60 * 10
 const MIN_VISIBLE_DISTRIBUTION_PROBABILITY = 0.0001
 
 function copyCombinationForEditing(combination: CombinationConfig): CombinationConfig {
-  return normalizeCombinationTriggerThresholds({
+  return normalizeCombinationTriggerRules({
     ...combination,
     tiers: combination.tiers.map((tier) => ({ ...tier })),
     symbols: combination.symbols.map((symbol) => ({
-      ...normalizeSymbolTriggerThreshold(symbol),
+      ...normalizeSymbolTriggerRules(symbol),
       probabilityByLuck: { ...symbol.probabilityByLuck },
       rewards: symbol.rewards.map((reward) => ({ ...reward })),
     })),
@@ -326,19 +328,20 @@ function formatCompactAmountInputHint(value: string | number, unit: AmountUnit) 
   return formatCompactCurrency(parsedValue * getAmountUnitScale(unit))
 }
 
-function getDefaultTriggerThresholdLabel(tiers: MatchTier[]) {
+function getDefaultTriggerCountLabel(tiers: MatchTier[]) {
   return tiers.map((tier) => String(tier.matchCount)).join('/')
 }
-function normalizeSymbolTriggerThreshold(symbol: SymbolConfig): SymbolConfig {
+function normalizeSymbolTriggerRules(symbol: SymbolConfig): SymbolConfig {
   return {
     ...symbol,
-    triggerThreshold: typeof symbol.triggerThreshold === 'number' ? symbol.triggerThreshold : null,
+    triggerCount: typeof symbol.triggerCount === 'number' ? symbol.triggerCount : null,
+    isRepeatable: typeof symbol.isRepeatable === 'boolean' ? symbol.isRepeatable : false,
   }
 }
-function normalizeCombinationTriggerThresholds(combination: CombinationConfig): CombinationConfig {
+function normalizeCombinationTriggerRules(combination: CombinationConfig): CombinationConfig {
   return {
     ...combination,
-    symbols: combination.symbols.map((symbol) => normalizeSymbolTriggerThreshold(symbol)),
+    symbols: combination.symbols.map((symbol) => normalizeSymbolTriggerRules(symbol)),
   }
 }
 
@@ -372,7 +375,7 @@ function loadCombinationDraftCache() {
 
     return {
       mode: parsed.mode,
-      draft: normalizeCombinationTriggerThresholds(parsed.draft),
+      draft: normalizeCombinationTriggerRules(parsed.draft),
       combinationId: parsed.combinationId,
       editingLuckLevel: parsed.editingLuckLevel,
       draftInputValues:
@@ -1473,7 +1476,7 @@ function App() {
                   <div>
                     <p>当前正在编辑 {getLuckLevelLabel(editingLuckLevel)} 的概率。裸数字统一按百分比解释，例如 42.2 表示 42.2%，0.1 表示 0.1%。</p>
                     <p className="money-unit-note">当前分组“{modalGroup.name}”按 {getAmountUnitLabel(modalUnit)} 单位输入金额。</p>
-                    <p className="money-unit-note">符号触发阈值留空时，默认沿用组合里各档位的“相同图案数量”；填写正整数后，该符号达到这个数量就整体触发一次，并且不受重复上限限制。</p>
+                    <p className="money-unit-note">符号触发数量留空时，默认沿用组合里各档位的“相同图案数量”；默认不重复，开启后才会按整组继续累计触发。</p>
                   </div>
                   <button
                     className="secondary-button small"
@@ -1485,7 +1488,8 @@ function App() {
                           {
                             id: createId('symbol'),
                             name: `符号${current.symbols.length + 1}`,
-                            triggerThreshold: null,
+                            triggerCount: null,
+                            isRepeatable: false,
                             probabilityByLuck: createProbabilityMap(settings.luckLevels, '0'),
                             rewards: createDefaultRewardEntries(current.tiers),
                           },
@@ -1500,7 +1504,8 @@ function App() {
                   <div className="editor-row editor-head dynamic-row" style={{ gridTemplateColumns: buildSymbolRowTemplate(combinationModal.draft.tiers.length) }}>
                     <span>名称</span>
                     <span>{getLuckLevelLabel(editingLuckLevel)} 概率</span>
-                    <span>触发阈值</span>
+                    <span>触发数量</span>
+                    <span>重复</span>
                     {combinationModal.draft.tiers.map((tier) => (
                       <span key={tier.id}>{tier.matchCount} 个相同</span>
                     ))}
@@ -1535,26 +1540,22 @@ function App() {
                         }
                       />
                       {(() => {
-                        const thresholdInputKey = `${symbol.id}:trigger-threshold`
-                        const thresholdInputValue = draftInputValues[thresholdInputKey]
-                          ?? (typeof symbol.triggerThreshold === 'number'
-                            ? String(symbol.triggerThreshold)
-                            : combinationModal.draft.tiers.length === 1
-                              ? String(combinationModal.draft.tiers[0].matchCount)
-                              : '')
-                        const defaultThresholdLabel = getDefaultTriggerThresholdLabel(combinationModal.draft.tiers)
+                        const triggerCountInputKey = `${symbol.id}:trigger-count`
+                        const triggerCountInputValue = draftInputValues[triggerCountInputKey]
+                          ?? (typeof symbol.triggerCount === 'number' ? String(symbol.triggerCount) : '')
+                        const defaultTriggerCountLabel = getDefaultTriggerCountLabel(combinationModal.draft.tiers)
 
                         return (
                           <input
                             type="text"
                             inputMode="numeric"
-                            placeholder={`留空=默认 ${defaultThresholdLabel}`}
-                            value={thresholdInputValue}
+                            placeholder={`留空=默认 ${defaultTriggerCountLabel}`}
+                            value={triggerCountInputValue}
                             onChange={(event) => {
                               const nextValue = event.target.value
                               setDraftInputValues((current) => ({
                                 ...current,
-                                [thresholdInputKey]: nextValue,
+                                [triggerCountInputKey]: nextValue,
                               }))
 
                               if (nextValue.trim() === '' || isTransientNumberInput(nextValue)) {
@@ -1572,31 +1573,31 @@ function App() {
                                   entry.id === symbol.id
                                     ? {
                                         ...entry,
-                                        triggerThreshold: parsedValue,
+                                        triggerCount: parsedValue,
                                       }
                                     : entry,
                                 ),
                               }))
                             }}
                             onBlur={() => {
-                              const rawValue = draftInputValues[thresholdInputKey]
+                              const rawValue = draftInputValues[triggerCountInputKey]
                               if (rawValue === undefined) {
                                 return
                               }
 
-                              let nextThreshold = symbol.triggerThreshold
+                              let nextTriggerCount = symbol.triggerCount
                               if (rawValue.trim() === '' || isTransientNumberInput(rawValue)) {
-                                nextThreshold = null
+                                nextTriggerCount = null
                               } else {
                                 const parsedValue = Number(rawValue)
                                 if (Number.isInteger(parsedValue) && parsedValue >= 1) {
-                                  nextThreshold = parsedValue
+                                  nextTriggerCount = parsedValue
                                 }
                               }
 
                               setDraftInputValues((current) => {
                                 const nextInputs = { ...current }
-                                delete nextInputs[thresholdInputKey]
+                                delete nextInputs[triggerCountInputKey]
                                 return nextInputs
                               })
 
@@ -1606,7 +1607,7 @@ function App() {
                                   entry.id === symbol.id
                                     ? {
                                         ...entry,
-                                        triggerThreshold: nextThreshold,
+                                        triggerCount: nextTriggerCount,
                                       }
                                     : entry,
                                 ),
@@ -1615,6 +1616,26 @@ function App() {
                           />
                         )
                       })()}
+                      <button
+                        type="button"
+                        className="secondary-button small symbol-repeat-button"
+                        onClick={() =>
+                          updateDraftCombination((current) => ({
+                            ...current,
+                            symbols: current.symbols.map((entry) =>
+                              entry.id === symbol.id
+                                ? {
+                                    ...entry,
+                                    isRepeatable: !entry.isRepeatable,
+                                  }
+                                : entry,
+                            ),
+                          }))
+                        }
+                        aria-pressed={symbol.isRepeatable}
+                      >
+                        {symbol.isRepeatable ? '可重复' : '单次'}
+                      </button>
                       {combinationModal.draft.tiers.map((tier) => {
                         const rewardEntry = symbol.rewards.find((entry) => entry.tierId === tier.id)
                         const rewardInputKey = `${symbol.id}:${tier.id}:reward`

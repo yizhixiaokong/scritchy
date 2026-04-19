@@ -718,6 +718,11 @@
   font-size: 0.94rem;
 }
 
+.symbol-repeat-button {
+  width: 100%;
+  padding-inline: 12px;
+}
+
 .primary-button {
   background: linear-gradient(
     135deg,
