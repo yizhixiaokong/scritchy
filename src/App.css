@@ -485,6 +485,25 @@
   padding: 10px 14px;
 }
 
+.global-luck-display {
+  justify-items: start;
+  gap: 6px;
+}
+
+.editor-luck-display {
+  min-width: 0;
+  width: 118px;
+  justify-items: start;
+  gap: 4px;
+}
+
+.luck-display-meta {
+  font-size: 0.8rem;
+  line-height: 1.25;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .luck-display strong {
   color: var(--brand-deep);
 }

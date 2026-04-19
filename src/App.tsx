@@ -872,6 +872,8 @@ function App() {
   const modalGroup = combinationModal ? getGroupById(combinationModal.draft.groupId) : groups[0] ?? defaultSeed.groups[0]
   const modalUnit = modalGroup?.baseUnit ?? 'base'
   const modalUnitScale = getAmountUnitScale(modalUnit)
+  const maxGlobalLuckLevel = settings.luckLevels[settings.luckLevels.length - 1] ?? settings.luckLevel
+  const maxEditingLuckLevel = settings.luckLevels[settings.luckLevels.length - 1] ?? editingLuckLevel
 
   return (
     <main className="app-shell">
@@ -959,13 +961,11 @@ function App() {
                   >
                     <ChevronIcon direction="left" />
                   </button>
-                  <div className="luck-display" aria-live="polite">
+                  <div className="luck-display global-luck-display" aria-live="polite">
                     <strong>{getLuckLevelLabel(settings.luckLevel)}</strong>
-                    <div className="luck-meter" aria-hidden="true">
-                      {settings.luckLevels.map((level) => (
-                        <span key={level} className={level <= settings.luckLevel ? 'is-filled' : ''} />
-                      ))}
-                    </div>
+                    <small className="luck-display-meta">
+                      当前 {settings.luckLevel} / 上限 {maxGlobalLuckLevel}
+                    </small>
                   </div>
                   <button
                     className="secondary-button small stepper-button"
@@ -1429,13 +1429,11 @@ function App() {
                     >
                       <ChevronIcon direction="left" />
                     </button>
-                    <div className="luck-display compact" aria-live="polite">
+                    <div className="luck-display compact editor-luck-display" aria-live="polite">
                       <strong>{getLuckLevelLabel(editingLuckLevel)}</strong>
-                      <div className="luck-meter" aria-hidden="true">
-                        {settings.luckLevels.map((level) => (
-                          <span key={level} className={level <= editingLuckLevel ? 'is-filled' : ''} />
-                        ))}
-                      </div>
+                      <small className="luck-display-meta">
+                        当前 {editingLuckLevel} / 上限 {maxEditingLuckLevel}
+                      </small>
                     </div>
                     <button
                       className="secondary-button small stepper-button"
