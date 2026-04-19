@@ -64,7 +64,12 @@ export type ManualOpenResult = {
   payoutDistribution: PayoutBucket[]
 }
 
+export type CalculationDetailLevel = 'summary' | 'analysis' | 'distribution' | 'full'
+
 export type CalculationResult = {
+  detailLevel: CalculationDetailLevel
+  isApproximate: boolean
+  prunedProbabilityMass: number
   valid: boolean
   issues: string[]
   parsedProbabilities: number[]

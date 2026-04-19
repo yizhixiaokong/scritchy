@@ -1,13 +1,27 @@
 import { applyCardLevelToReward } from './gameConfig'
-import type { AmountUnit, CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig } from '../types'
+import type { AmountUnit, CalculationDetailLevel, CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig } from '../types'
 
 const EPSILON = 1e-12
 const MAX_STATE_COUNT = 250000
+const SUMMARY_BRANCH_PRUNE_THRESHOLD = 1e-10
+const SUMMARY_STATE_PRUNE_THRESHOLD = 1e-12
+const SUMMARY_MAX_ACTIVE_STATES = 12000
+const CALCULATION_CACHE_LIMIT = 200
 
 type CalculationOptions = {
   luckLevel: number
   rewardMultiplierPercent: number
+  detailLevel?: CalculationDetailLevel
 }
+
+type CappedState = {
+  counts: number[]
+  probability: number
+  availableSymbolIndexes: number[]
+  availableProbability: number
+}
+
+const calculationCache = new Map<string, CalculationResult>()
 
 const AMOUNT_UNIT_SCALE_MAP: Record<AmountUnit, number> = {
   base: 1,
@@ -194,8 +208,31 @@ function countStatesWithSymbolCap(scratchCount: number, maxCounts: number[]) {
   return ways[scratchCount]
 }
 
-function buildCountStateKey(counts: number[]) {
-  return counts.join(',')
+function binomialCoefficient(total: number, choose: number) {
+  if (choose < 0 || choose > total) {
+    return 0
+  }
+
+  const size = Math.min(choose, total - choose)
+  let result = 1
+
+  for (let index = 1; index <= size; index += 1) {
+    result = (result * (total - size + index)) / index
+  }
+
+  return result
+}
+
+function buildStateKeyStrides(maxCounts: number[]) {
+  const strides = new Array<bigint>(maxCounts.length)
+  let stride = 1n
+
+  for (let index = 0; index < maxCounts.length; index += 1) {
+    strides[index] = stride
+    stride *= BigInt(maxCounts[index] + 1)
+  }
+
+  return strides
 }
 
 function getSymbolCap(symbol: SymbolConfig, tiers: MatchTier[], scratchCount: number) {
@@ -209,49 +246,43 @@ function getSymbolCap(symbol: SymbolConfig, tiers: MatchTier[], scratchCount: nu
   return Math.min(nextCap > 0 ? nextCap : scratchCount, scratchCount)
 }
 
-function calculateSymbolReward(
-  symbol: SymbolConfig,
-  openedCount: number,
-  tierMap: Map<string, MatchTier>,
-  cardLevel: number,
-  globalRewardScale: number,
-) {
-  let totalReward = 0
-
-  for (const rewardEntry of symbol.rewards) {
-    const tier = tierMap.get(rewardEntry.tierId)
-    if (!tier) {
-      continue
-    }
-
-    const scaledReward = applyCardLevelToReward(rewardEntry.reward, cardLevel) * globalRewardScale
-    const triggerCount = getRewardTriggerCount(symbol.triggerCount, symbol.isRepeatable, openedCount, tier.matchCount)
-    totalReward += triggerCount * scaledReward
-  }
-
-  return totalReward
+type SymbolRewardTable = {
+  totalByCount: number[]
+  manualByCount: number[]
+  contributionByRewardAndCount: number[][]
 }
 
-function calculateBestManualOpenReward(
-  symbol: SymbolConfig,
-  observedCount: number,
-  tierMap: Map<string, MatchTier>,
-  cardLevel: number,
-  globalRewardScale: number,
-) {
-  let bestReward = Number.NEGATIVE_INFINITY
-
-  for (let openedCount = 0; openedCount <= observedCount; openedCount += 1) {
-    bestReward = Math.max(
-      bestReward,
-      calculateSymbolReward(symbol, openedCount, tierMap, cardLevel, globalRewardScale),
-    )
-  }
-
-  return Number.isFinite(bestReward) ? bestReward : 0
+export function buildCalculationCacheKey(config: CombinationConfig, options: CalculationOptions) {
+  return JSON.stringify({
+    config,
+    luckLevel: options.luckLevel,
+    rewardMultiplierPercent: options.rewardMultiplierPercent,
+    detailLevel: options.detailLevel ?? 'full',
+  })
 }
 
-export function calculateCombination(config: CombinationConfig, options: CalculationOptions): CalculationResult {
+function writeCalculationCache(cacheKey: string, result: CalculationResult) {
+  calculationCache.delete(cacheKey)
+  calculationCache.set(cacheKey, result)
+
+  if (calculationCache.size <= CALCULATION_CACHE_LIMIT) {
+    return
+  }
+
+  const oldestKey = calculationCache.keys().next().value
+  if (oldestKey) {
+    calculationCache.delete(oldestKey)
+  }
+}
+
+function calculateCombinationUncached(config: CombinationConfig, options: CalculationOptions): CalculationResult {
+  const detailLevel = options.detailLevel ?? 'full'
+  const includeRuleSummaries = detailLevel !== 'summary'
+  const includePayoutDistribution = detailLevel === 'distribution' || detailLevel === 'full'
+  const includeManualOpenMetrics = true
+  const includeManualOpenDistribution = detailLevel === 'full'
+  const allowApproximation = detailLevel === 'summary'
+
   const issues: string[] = []
   const parsedProbabilities = config.symbols.map((symbol) =>
     parseProbabilityInput(symbol.probabilityByLuck[String(options.luckLevel)] ?? ''),
@@ -360,28 +391,90 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   const stateCount = hasCappedSymbols
     ? countStatesWithSymbolCap(config.scratchCount, symbolCaps)
     : countStates(config.scratchCount, config.symbols.length)
-  if (stateCount > MAX_STATE_COUNT) {
+  if (stateCount > MAX_STATE_COUNT && !allowApproximation) {
     issues.push(`当前组合需要精确遍历 ${stateCount.toLocaleString()} 种计数状态，已超出第一版计算上限。请减少卡面数量或符号数量。`)
   }
 
   const symbolIndexMap = new Map(config.symbols.map((symbol, index) => [symbol.id, index]))
   const tierMap = new Map(config.tiers.map((tier) => [tier.id, tier]))
-  const defaultSummaries = config.symbols.flatMap((symbol) =>
-    symbol.rewards.map((rewardEntry) => ({
-      ruleId: `${symbol.id}:${rewardEntry.tierId}`,
-      label: buildRuleLabel(
-        tierMap.get(rewardEntry.tierId) ?? config.tiers[0],
-        names[symbolIndexMap.get(symbol.id) ?? 0] || '未知符号',
-        applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
-        normalizeTriggerCount(symbol.triggerCount),
-        symbol.isRepeatable,
-      ),
-      expectedContribution: 0,
-    })),
-  )
+  const probabilityPowers = probabilityValues.map((probability) => {
+    const values = new Array(config.scratchCount + 1).fill(1)
+    for (let count = 1; count <= config.scratchCount; count += 1) {
+      values[count] = values[count - 1] * probability
+    }
+    return values
+  })
+  const suffixProbabilitySums = new Array(config.symbols.length).fill(0)
+  for (let index = config.symbols.length - 1; index >= 0; index -= 1) {
+    suffixProbabilitySums[index] = probabilityValues[index] + (suffixProbabilitySums[index + 1] ?? 0)
+  }
+  const rewardTables: SymbolRewardTable[] = config.symbols.map((symbol) => {
+    const contributionByRewardAndCount = includeRuleSummaries
+      ? symbol.rewards.map((rewardEntry) => {
+          const tier = tierMap.get(rewardEntry.tierId)
+          const scaledReward = tier
+            ? applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
+            : 0
+
+          return Array.from({ length: config.scratchCount + 1 }, (_, count) => {
+            if (!tier) {
+              return 0
+            }
+
+            return getRewardTriggerCount(symbol.triggerCount, symbol.isRepeatable, count, tier.matchCount) * scaledReward
+          })
+        })
+      : []
+    const totalByCount = Array.from({ length: config.scratchCount + 1 }, (_, count) =>
+      (contributionByRewardAndCount.length > 0
+        ? contributionByRewardAndCount.reduce((sum, entries) => sum + entries[count], 0)
+        : symbol.rewards.reduce((sum, rewardEntry) => {
+            const tier = tierMap.get(rewardEntry.tierId)
+            if (!tier) {
+              return sum
+            }
+
+            const scaledReward = applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
+            return sum + getRewardTriggerCount(symbol.triggerCount, symbol.isRepeatable, count, tier.matchCount) * scaledReward
+          }, 0)),
+    )
+    const manualByCount = new Array(config.scratchCount + 1).fill(0)
+
+    if (includeManualOpenMetrics) {
+      let bestReward = Number.NEGATIVE_INFINITY
+      for (let count = 0; count <= config.scratchCount; count += 1) {
+        bestReward = Math.max(bestReward, totalByCount[count])
+        manualByCount[count] = Number.isFinite(bestReward) ? bestReward : 0
+      }
+    }
+
+    return {
+      totalByCount,
+      manualByCount,
+      contributionByRewardAndCount,
+    }
+  })
+  const defaultSummaries = includeRuleSummaries
+    ? config.symbols.flatMap((symbol) =>
+        symbol.rewards.map((rewardEntry) => ({
+          ruleId: `${symbol.id}:${rewardEntry.tierId}`,
+          label: buildRuleLabel(
+            tierMap.get(rewardEntry.tierId) ?? config.tiers[0],
+            names[symbolIndexMap.get(symbol.id) ?? 0] || '未知符号',
+            applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
+            normalizeTriggerCount(symbol.triggerCount),
+            symbol.isRepeatable,
+          ),
+          expectedContribution: 0,
+        })),
+      )
+    : []
 
   if (issues.length > 0) {
     return {
+      detailLevel,
+      isApproximate: false,
+      prunedProbabilityMass: 0,
       valid: false,
       issues,
       parsedProbabilities: probabilityValues,
@@ -397,145 +490,213 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
   }
 
   const counts = new Array(config.symbols.length).fill(0)
-  const ruleContributionMap = new Map<string, number>()
-  const payoutMap = new Map<number, number>()
-  const manualOpenPayoutMap = new Map<number, number>()
+  const ruleContributionMap = includeRuleSummaries ? new Map<string, number>() : null
+  const payoutMap = includePayoutDistribution ? new Map<number, number>() : null
+  const manualOpenPayoutMap = includeManualOpenDistribution ? new Map<number, number>() : null
   let expectedGross = 0
   let maxReward = Number.NEGATIVE_INFINITY
   let manualOpenExpectedGross = 0
   let manualOpenMaxReward = Number.NEGATIVE_INFINITY
+  let prunedProbabilityMass = 0
 
   const calculateStateReward = () => {
     let totalReward = 0
     let manualOpenReward = 0
 
-    for (const symbol of config.symbols) {
-      const symbolIndex = symbolIndexMap.get(symbol.id)
-      if (symbolIndex === undefined) {
-        continue
+    for (let symbolIndex = 0; symbolIndex < config.symbols.length; symbolIndex += 1) {
+      totalReward += rewardTables[symbolIndex].totalByCount[counts[symbolIndex]]
+      if (includeManualOpenMetrics) {
+        manualOpenReward += rewardTables[symbolIndex].manualByCount[counts[symbolIndex]]
       }
-
-      totalReward += calculateSymbolReward(symbol, counts[symbolIndex], tierMap, config.cardLevel, globalRewardScale)
-      manualOpenReward += calculateBestManualOpenReward(
-        symbol,
-        counts[symbolIndex],
-        tierMap,
-        config.cardLevel,
-        globalRewardScale,
-      )
     }
 
     return { totalReward, manualOpenReward }
   }
 
   const evaluateState = (probability: number, totalReward: number, manualOpenReward: number) => {
-    for (const symbol of config.symbols) {
-      const symbolIndex = symbolIndexMap.get(symbol.id)
-      if (symbolIndex === undefined) {
-        continue
-      }
+    if (includeRuleSummaries) {
+      for (let symbolIndex = 0; symbolIndex < config.symbols.length; symbolIndex += 1) {
+        const symbol = config.symbols[symbolIndex]
+        for (let rewardIndex = 0; rewardIndex < symbol.rewards.length; rewardIndex += 1) {
+          const rewardEntry = symbol.rewards[rewardIndex]
+          const contribution = rewardTables[symbolIndex].contributionByRewardAndCount[rewardIndex][counts[symbolIndex]]
 
-      for (const rewardEntry of symbol.rewards) {
-        const tier = tierMap.get(rewardEntry.tierId)
-        if (!tier) {
-          continue
+          if (contribution === 0) {
+            continue
+          }
+
+          const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
+          ruleContributionMap!.set(
+            ruleKey,
+            (ruleContributionMap!.get(ruleKey) ?? 0) + contribution * probability,
+          )
         }
-
-        const scaledReward = applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale
-        const triggerCount = getRewardTriggerCount(symbol.triggerCount, symbol.isRepeatable, counts[symbolIndex], tier.matchCount)
-        const contribution = triggerCount * scaledReward
-
-        if (contribution === 0) {
-          continue
-        }
-
-        const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
-        ruleContributionMap.set(
-          ruleKey,
-          (ruleContributionMap.get(ruleKey) ?? 0) + contribution * probability,
-        )
       }
     }
 
     expectedGross += totalReward * probability
-    payoutMap.set(totalReward, (payoutMap.get(totalReward) ?? 0) + probability)
-    manualOpenExpectedGross += manualOpenReward * probability
-    manualOpenPayoutMap.set(manualOpenReward, (manualOpenPayoutMap.get(manualOpenReward) ?? 0) + probability)
+    if (includePayoutDistribution) {
+      payoutMap!.set(totalReward, (payoutMap!.get(totalReward) ?? 0) + probability)
+    }
+    if (includeManualOpenMetrics) {
+      manualOpenExpectedGross += manualOpenReward * probability
+    }
+    if (includeManualOpenDistribution) {
+      manualOpenPayoutMap!.set(manualOpenReward, (manualOpenPayoutMap!.get(manualOpenReward) ?? 0) + probability)
+    }
   }
 
-  let currentStates = new Map<string, { counts: number[]; probability: number }>()
-  currentStates.set(buildCountStateKey(counts), { counts: [...counts], probability: 1 })
-
-  for (let drawIndex = 0; drawIndex < config.scratchCount; drawIndex += 1) {
-    const nextStates = new Map<string, { counts: number[]; probability: number }>()
-
-    for (const { counts: stateCounts, probability } of currentStates.values()) {
-      if (probability <= EPSILON) {
-        continue
-      }
-
-      const availableSymbolIndexes = stateCounts
-        .map((count, index) => (count < symbolCaps[index] ? index : -1))
-        .filter((index) => index >= 0)
-      const availableProbability = availableSymbolIndexes.reduce(
-        (sum, index) => sum + probabilityValues[index],
-        0,
-      )
-
-      if (availableProbability <= EPSILON) {
-        continue
-      }
-
-      for (const symbolIndex of availableSymbolIndexes) {
-        const nextCounts = [...stateCounts]
-        nextCounts[symbolIndex] += 1
-        const nextProbability = probability * probabilityValues[symbolIndex] / availableProbability
-        const stateKey = buildCountStateKey(nextCounts)
-        const existingState = nextStates.get(stateKey)
-
-        if (existingState) {
-          existingState.probability += nextProbability
-        } else {
-          nextStates.set(stateKey, { counts: nextCounts, probability: nextProbability })
+  if (!hasCappedSymbols) {
+    const visitRepeatableState = (symbolIndex: number, remaining: number, probability: number) => {
+      if (allowApproximation) {
+        const remainingProbabilityMass = probability * (suffixProbabilitySums[symbolIndex] ** remaining)
+        if (remainingProbabilityMass <= SUMMARY_BRANCH_PRUNE_THRESHOLD) {
+          prunedProbabilityMass += remainingProbabilityMass
+          return
         }
       }
+
+      if (symbolIndex === config.symbols.length - 1) {
+        counts[symbolIndex] = remaining
+        const leafProbability = probability * probabilityPowers[symbolIndex][remaining]
+        if (leafProbability <= EPSILON) {
+          return
+        }
+
+        const { totalReward, manualOpenReward } = calculateStateReward()
+        maxReward = Math.max(maxReward, totalReward)
+        manualOpenMaxReward = Math.max(manualOpenMaxReward, manualOpenReward)
+        evaluateState(leafProbability, totalReward, manualOpenReward)
+        return
+      }
+
+      for (let count = 0; count <= remaining; count += 1) {
+        counts[symbolIndex] = count
+        const nextProbability = probability * binomialCoefficient(remaining, count) * probabilityPowers[symbolIndex][count]
+        if (nextProbability <= EPSILON) {
+          continue
+        }
+
+        visitRepeatableState(symbolIndex + 1, remaining - count, nextProbability)
+      }
     }
 
-    currentStates = nextStates
-  }
+    visitRepeatableState(0, config.scratchCount, 1)
+  } else {
+    const stateKeyStrides = buildStateKeyStrides(symbolCaps)
+    const initialAvailableSymbolIndexes = probabilityValues.map((_, index) => index)
+    const initialAvailableProbability = probabilityValues.reduce((sum, probability) => sum + probability, 0)
+    let currentStates = new Map<bigint, CappedState>()
+    currentStates.set(0n, {
+      counts: [...counts],
+      probability: 1,
+      availableSymbolIndexes: initialAvailableSymbolIndexes,
+      availableProbability: initialAvailableProbability,
+    })
 
-  for (const { counts: finalCounts, probability } of currentStates.values()) {
-    if (probability <= EPSILON) {
-      continue
+    for (let drawIndex = 0; drawIndex < config.scratchCount; drawIndex += 1) {
+      let nextStates = new Map<bigint, CappedState>()
+
+      for (const [stateKey, state] of currentStates.entries()) {
+        if (state.probability <= EPSILON || state.availableProbability <= EPSILON) {
+          continue
+        }
+
+        for (const symbolIndex of state.availableSymbolIndexes) {
+          const nextCounts = [...state.counts]
+          nextCounts[symbolIndex] += 1
+          const nextProbability = state.probability * probabilityValues[symbolIndex] / state.availableProbability
+          const nextStateKey = stateKey + stateKeyStrides[symbolIndex]
+          const existingState = nextStates.get(nextStateKey)
+
+          if (existingState) {
+            existingState.probability += nextProbability
+            continue
+          }
+
+          const reachedCap = nextCounts[symbolIndex] >= symbolCaps[symbolIndex]
+          nextStates.set(nextStateKey, {
+            counts: nextCounts,
+            probability: nextProbability,
+            availableSymbolIndexes: reachedCap
+              ? state.availableSymbolIndexes.filter((index) => index !== symbolIndex)
+              : state.availableSymbolIndexes,
+            availableProbability: reachedCap
+              ? state.availableProbability - probabilityValues[symbolIndex]
+              : state.availableProbability,
+          })
+        }
+      }
+
+      if (allowApproximation && nextStates.size > 0) {
+        const survivingStates = [...nextStates.entries()]
+          .filter(([, state]) => {
+            if (state.probability > SUMMARY_STATE_PRUNE_THRESHOLD) {
+              return true
+            }
+
+            prunedProbabilityMass += state.probability
+            return false
+          })
+
+        if (survivingStates.length > SUMMARY_MAX_ACTIVE_STATES) {
+          survivingStates.sort((left, right) => right[1].probability - left[1].probability)
+          const keptStates = survivingStates.slice(0, SUMMARY_MAX_ACTIVE_STATES)
+          const droppedStates = survivingStates.slice(SUMMARY_MAX_ACTIVE_STATES)
+          for (const [, state] of droppedStates) {
+            prunedProbabilityMass += state.probability
+          }
+
+          nextStates = new Map(keptStates)
+        } else {
+          nextStates = new Map(survivingStates)
+        }
+      }
+
+      currentStates = nextStates
     }
 
-    for (let index = 0; index < finalCounts.length; index += 1) {
-      counts[index] = finalCounts[index]
-    }
+    for (const state of currentStates.values()) {
+      if (state.probability <= EPSILON) {
+        continue
+      }
 
-    const { totalReward, manualOpenReward } = calculateStateReward()
-    maxReward = Math.max(maxReward, totalReward)
-    manualOpenMaxReward = Math.max(manualOpenMaxReward, manualOpenReward)
-    evaluateState(probability, totalReward, manualOpenReward)
+      for (let index = 0; index < state.counts.length; index += 1) {
+        counts[index] = state.counts[index]
+      }
+
+      const { totalReward, manualOpenReward } = calculateStateReward()
+      maxReward = Math.max(maxReward, totalReward)
+      manualOpenMaxReward = Math.max(manualOpenMaxReward, manualOpenReward)
+      evaluateState(state.probability, totalReward, manualOpenReward)
+    }
   }
 
   const expectedNet = expectedGross - config.cost
-  const nextManualOpenResult: ManualOpenResult = {
-    expectedGross: manualOpenExpectedGross,
-    expectedNet: manualOpenExpectedGross - config.cost,
-    roi: config.cost === 0 ? 0 : (manualOpenExpectedGross - config.cost) / config.cost,
-    maxReward: Number.isFinite(manualOpenMaxReward) ? manualOpenMaxReward : 0,
-    payoutDistribution: [...manualOpenPayoutMap.entries()]
-      .sort((left, right) => right[0] - left[0])
-      .map(([reward, probability]) => ({ reward, probability })),
-  }
+  const nextManualOpenResult: ManualOpenResult | null = includeManualOpenMetrics
+    ? {
+        expectedGross: manualOpenExpectedGross,
+        expectedNet: manualOpenExpectedGross - config.cost,
+        roi: config.cost === 0 ? 0 : (manualOpenExpectedGross - config.cost) / config.cost,
+        maxReward: Number.isFinite(manualOpenMaxReward) ? manualOpenMaxReward : 0,
+        payoutDistribution: includeManualOpenDistribution
+          ? [...manualOpenPayoutMap!.entries()]
+              .sort((left, right) => right[0] - left[0])
+              .map(([reward, probability]) => ({ reward, probability }))
+          : [],
+      }
+    : null
   const manualOpenResult =
-    nextManualOpenResult.expectedGross > expectedGross + EPSILON ||
-    nextManualOpenResult.maxReward > maxReward + EPSILON
+    nextManualOpenResult &&
+    (nextManualOpenResult.expectedGross > expectedGross + EPSILON ||
+      nextManualOpenResult.maxReward > maxReward + EPSILON)
       ? nextManualOpenResult
       : null
 
   return {
+    detailLevel,
+    isApproximate: prunedProbabilityMass > EPSILON,
+    prunedProbabilityMass,
     valid: true,
     issues: [],
     parsedProbabilities: probabilityValues,
@@ -544,27 +705,49 @@ export function calculateCombination(config: CombinationConfig, options: Calcula
     expectedNet,
     roi: config.cost === 0 ? 0 : expectedNet / config.cost,
     maxReward: Number.isFinite(maxReward) ? maxReward : 0,
-    ruleSummaries: config.symbols.flatMap((symbol) => {
-      const symbolIndex = symbolIndexMap.get(symbol.id) ?? 0
-      return symbol.rewards.map((rewardEntry) => {
-        const tier = tierMap.get(rewardEntry.tierId) ?? config.tiers[0]
-        const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
-        return {
-          ruleId: ruleKey,
-          label: buildRuleLabel(
-            tier,
-            names[symbolIndex] || '未知符号',
-            applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
-            normalizeTriggerCount(symbol.triggerCount),
-            symbol.isRepeatable,
-          ),
-          expectedContribution: ruleContributionMap.get(ruleKey) ?? 0,
-        }
-      })
-    }),
-    payoutDistribution: [...payoutMap.entries()]
-      .sort((left, right) => right[0] - left[0])
-      .map(([reward, probability]) => ({ reward, probability })),
+    ruleSummaries: includeRuleSummaries
+      ? config.symbols.flatMap((symbol) => {
+          const symbolIndex = symbolIndexMap.get(symbol.id) ?? 0
+          return symbol.rewards.map((rewardEntry) => {
+            const tier = tierMap.get(rewardEntry.tierId) ?? config.tiers[0]
+            const ruleKey = `${symbol.id}:${rewardEntry.tierId}`
+            return {
+              ruleId: ruleKey,
+              label: buildRuleLabel(
+                tier,
+                names[symbolIndex] || '未知符号',
+                applyCardLevelToReward(rewardEntry.reward, config.cardLevel) * globalRewardScale,
+                normalizeTriggerCount(symbol.triggerCount),
+                symbol.isRepeatable,
+              ),
+              expectedContribution: ruleContributionMap!.get(ruleKey) ?? 0,
+            }
+          })
+        })
+      : [],
+    payoutDistribution: includePayoutDistribution
+      ? [...payoutMap!.entries()]
+          .sort((left, right) => right[0] - left[0])
+          .map(([reward, probability]) => ({ reward, probability }))
+      : [],
     manualOpenResult,
   }
+}
+
+export function calculateCombination(config: CombinationConfig, options: CalculationOptions): CalculationResult {
+  const cacheKey = buildCalculationCacheKey(config, options)
+  const cached = calculationCache.get(cacheKey)
+  if (cached) {
+    calculationCache.delete(cacheKey)
+    calculationCache.set(cacheKey, cached)
+    return cached
+  }
+
+  const result = calculateCombinationUncached(config, options)
+  writeCalculationCache(cacheKey, result)
+  return result
+}
+
+export function calculateCombinationCached(config: CombinationConfig, options: CalculationOptions) {
+  return calculateCombination(config, options)
 }

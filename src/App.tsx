@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useId, useRef, useState } from 'react'
+import { startTransition, useEffect, useId, useMemo, useRef, useState } from 'react'
 import './App.css'
 import {
   DEFAULT_CARD_LEVEL,
@@ -8,7 +8,7 @@ import {
   getCardLevelMultiplier,
   getLuckLevelLabel,
 } from './lib/gameConfig'
-import { calculateCombination, formatCompactCurrency, formatCurrency, formatCurrencyByUnit, formatPercent, getAmountUnitScale } from './lib/scratcher'
+import { buildCalculationCacheKey, calculateCombinationCached, formatCompactCurrency, formatCurrency, formatCurrencyByUnit, formatPercent, getAmountUnitScale } from './lib/scratcher'
 import {
   exportCombinations,
   importCombinations,
@@ -19,7 +19,7 @@ import {
   saveStoredGroups,
   saveStoredSettings,
 } from './lib/storage'
-import type { AmountUnit, AppSettings, CalculationResult, CombinationConfig, CombinationGroup, LuckProbabilityMap, MatchTier, SymbolConfig } from './types'
+import type { AmountUnit, AppSettings, CalculationDetailLevel, CalculationResult, CombinationConfig, CombinationGroup, LuckProbabilityMap, MatchTier, SymbolConfig } from './types'
 
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
@@ -273,6 +273,24 @@ type CombinationDraftCache = {
 const COMBINATION_DRAFT_CACHE_KEY = 'scritchy:combination-draft-cache'
 const COMBINATION_DRAFT_CACHE_TTL = 1000 * 60 * 10
 const MIN_VISIBLE_DISTRIBUTION_PROBABILITY = 0.0001
+const AUTO_FULL_RESULT_STATE_COUNT_THRESHOLD = 50000
+
+type CalculationWorkerRequest = {
+  requestId: number
+  cacheKey: string
+  config: CombinationConfig
+  options: {
+    luckLevel: number
+    rewardMultiplierPercent: number
+    detailLevel: CalculationDetailLevel
+  }
+}
+
+type CalculationWorkerResponse = {
+  requestId: number
+  cacheKey: string
+  result: CalculationResult
+}
 
 function copyCombinationForEditing(combination: CombinationConfig): CombinationConfig {
   return normalizeCombinationTriggerRules({
@@ -419,6 +437,29 @@ function getCombinationBadges(combination: CombinationConfig, result: Calculatio
   }
 
   const hasPenalty = combination.symbols.some((symbol) => symbol.rewards.some((rewardEntry) => rewardEntry.reward < 0))
+  if (result.detailLevel === 'summary') {
+    if (result.isApproximate) {
+      badges.push({ label: '快速估算', tone: 'neutral' })
+    }
+
+    badges.push({
+      label: result.expectedNet >= 0 ? '正期望' : '负期望',
+      tone: result.expectedNet >= 0 ? 'good' : 'bad',
+    })
+
+    if (result.roi >= 0.5) {
+      badges.push({ label: '高回报', tone: 'good' })
+    } else if (result.roi < 0) {
+      badges.push({ label: '低回报', tone: 'warn' })
+    }
+
+    if (hasPenalty) {
+      badges.push({ label: '含扣钱项', tone: 'warn' })
+    }
+
+    return badges
+  }
+
   const netPayoutDistribution = result.payoutDistribution.map((bucket) => ({
     net: bucket.reward - combination.cost,
     probability: bucket.probability,
@@ -546,7 +587,13 @@ function App() {
   const [editingLuckLevel, setEditingLuckLevel] = useState<number>(DEFAULT_LUCK_LEVEL)
   const [combinationModal, setCombinationModal] = useState<CombinationModalState | null>(null)
   const [draftInputValues, setDraftInputValues] = useState<DraftInputMap>({})
+  const [draftCalculationMode, setDraftCalculationMode] = useState<'auto' | CalculationDetailLevel>('auto')
+  const [draftAsyncResult, setDraftAsyncResult] = useState<CalculationResult | null>(null)
+  const [isDraftAsyncCalculating, setIsDraftAsyncCalculating] = useState(false)
   const [hasHydrated, setHasHydrated] = useState(false)
+  const calculationWorkerRef = useRef<Worker | null>(null)
+  const detailRequestIdRef = useRef(0)
+  const detailResultCacheRef = useRef(new Map<string, CalculationResult>())
 
   useEffect(() => {
     let disposed = false
@@ -647,13 +694,42 @@ function App() {
     }
   }, [combinationModal, draftInputValues])
 
-  const results = combinations.map((combination) => ({
-    combination,
-    result: calculateCombination(combination, {
-      luckLevel: settings.luckLevel,
-      rewardMultiplierPercent: settings.rewardMultiplierPercent,
-    }),
-  }))
+  useEffect(() => {
+    const worker = new Worker(new URL('./workers/calculate.worker.ts', import.meta.url), { type: 'module' })
+    calculationWorkerRef.current = worker
+
+    const handleMessage = (event: MessageEvent<CalculationWorkerResponse>) => {
+      const { requestId, cacheKey, result } = event.data
+      detailResultCacheRef.current.set(cacheKey, result)
+
+      if (requestId !== detailRequestIdRef.current) {
+        return
+      }
+
+      setDraftAsyncResult(result)
+      setIsDraftAsyncCalculating(false)
+    }
+
+    worker.addEventListener('message', handleMessage)
+
+    return () => {
+      worker.removeEventListener('message', handleMessage)
+      worker.terminate()
+      calculationWorkerRef.current = null
+    }
+  }, [])
+
+  const results = useMemo(
+    () => combinations.map((combination) => ({
+      combination,
+      result: calculateCombinationCached(combination, {
+        luckLevel: settings.luckLevel,
+        rewardMultiplierPercent: settings.rewardMultiplierPercent,
+        detailLevel: 'summary',
+      }),
+    })),
+    [combinations, settings.luckLevel, settings.rewardMultiplierPercent],
+  )
 
   const activeResults = results.filter((entry) => entry.combination.enabled)
   const validResults = activeResults.filter((entry) => entry.result.valid)
@@ -672,6 +748,71 @@ function App() {
   const updateDraftCombination = (updater: (current: CombinationConfig) => CombinationConfig) => {
     setCombinationModal((current) => (current ? { ...current, draft: updater(current.draft) } : current))
   }
+
+  const draftSummaryResult = useMemo(
+    () => combinationModal
+      ? calculateCombinationCached(combinationModal.draft, {
+          luckLevel: settings.luckLevel,
+          rewardMultiplierPercent: settings.rewardMultiplierPercent,
+          detailLevel: 'summary',
+        })
+      : null,
+    [combinationModal, settings.luckLevel, settings.rewardMultiplierPercent],
+  )
+
+  const effectiveDraftDetailLevel = !draftSummaryResult
+    ? 'summary'
+    : draftCalculationMode === 'auto'
+      ? draftSummaryResult.stateCount > AUTO_FULL_RESULT_STATE_COUNT_THRESHOLD
+        ? 'summary'
+        : 'analysis'
+      : draftCalculationMode
+
+  useEffect(() => {
+    if (!combinationModal || !draftSummaryResult || effectiveDraftDetailLevel === 'summary' || !draftSummaryResult.valid) {
+      setDraftAsyncResult(null)
+      setIsDraftAsyncCalculating(false)
+      return
+    }
+
+    const cacheKey = buildCalculationCacheKey(combinationModal.draft, {
+      luckLevel: settings.luckLevel,
+      rewardMultiplierPercent: settings.rewardMultiplierPercent,
+      detailLevel: effectiveDraftDetailLevel,
+    })
+    const cachedResult = detailResultCacheRef.current.get(cacheKey)
+    if (cachedResult) {
+      setDraftAsyncResult(cachedResult)
+      setIsDraftAsyncCalculating(false)
+      return
+    }
+
+    const worker = calculationWorkerRef.current
+    if (!worker) {
+      return
+    }
+
+    detailRequestIdRef.current += 1
+    const requestId = detailRequestIdRef.current
+    setDraftAsyncResult(null)
+    setIsDraftAsyncCalculating(true)
+
+    const payload: CalculationWorkerRequest = {
+      requestId,
+      cacheKey,
+      config: combinationModal.draft,
+      options: {
+        luckLevel: settings.luckLevel,
+        rewardMultiplierPercent: settings.rewardMultiplierPercent,
+        detailLevel: effectiveDraftDetailLevel,
+      },
+    }
+
+    worker.postMessage(payload)
+  }, [combinationModal, draftSummaryResult, effectiveDraftDetailLevel, settings.luckLevel, settings.rewardMultiplierPercent])
+
+  const draftResult = effectiveDraftDetailLevel === 'summary' ? draftSummaryResult : draftAsyncResult
+  const displayedDraftResult = draftResult ?? draftSummaryResult
 
   const openCreateModal = (groupId = groups[0]?.id ?? defaultSeed.groups[0].id) => {
     const cachedDraft = loadCombinationDraftCache()
@@ -692,6 +833,9 @@ function App() {
     setCombinationModal({
       ...nextModal,
     })
+    setDraftCalculationMode('auto')
+    setDraftAsyncResult(null)
+    setIsDraftAsyncCalculating(false)
     setDraftInputValues(cachedDraft?.mode === 'create' ? cachedDraft.draftInputValues : {})
     setEditingLuckLevel(cachedDraft?.mode === 'create' ? cachedDraft.editingLuckLevel : settings.luckLevel)
 
@@ -710,6 +854,9 @@ function App() {
       combinationId: combination.id,
       draft: shouldRestore ? cachedDraft.draft : copyCombinationForEditing(combination),
     })
+    setDraftCalculationMode('auto')
+    setDraftAsyncResult(null)
+    setIsDraftAsyncCalculating(false)
     setDraftInputValues(shouldRestore ? cachedDraft.draftInputValues : {})
     setEditingLuckLevel(shouldRestore ? cachedDraft.editingLuckLevel : settings.luckLevel)
 
@@ -721,6 +868,9 @@ function App() {
   const closeCombinationModal = () => {
     modalInitialDraftRef.current = null
     shouldCloseModalFromBackdropRef.current = false
+    setDraftCalculationMode('auto')
+    setDraftAsyncResult(null)
+    setIsDraftAsyncCalculating(false)
     setCombinationModal(null)
     setDraftInputValues({})
   }
@@ -794,6 +944,9 @@ function App() {
     setCombinationModal(null)
     modalInitialDraftRef.current = null
     shouldCloseModalFromBackdropRef.current = false
+    setDraftCalculationMode('auto')
+    setDraftAsyncResult(null)
+    setIsDraftAsyncCalculating(false)
     setDraftInputValues({})
     clearCombinationDraftCache()
   }
@@ -1744,78 +1897,124 @@ function App() {
                     <h3>计算结果</h3>
                     <p>当前按 {getLuckLevelLabel(settings.luckLevel)}、{getCardLevelLabel(combinationModal.draft.cardLevel)} 和全局倍率 {settings.rewardMultiplierPercent}% 计算。</p>
                   </div>
-                  <span className="chip">状态数 {calculateCombination(combinationModal.draft, { luckLevel: settings.luckLevel, rewardMultiplierPercent: settings.rewardMultiplierPercent }).stateCount.toLocaleString()}</span>
+                  <div className="toolbar-group">
+                    <span className="chip">状态数 {(draftSummaryResult?.stateCount ?? 0).toLocaleString()}</span>
+                    <button
+                      type="button"
+                      className={`secondary-button small ${draftCalculationMode === 'auto' ? 'is-active' : ''}`}
+                      onClick={() => setDraftCalculationMode('auto')}
+                    >
+                      自动
+                    </button>
+                    <button
+                      type="button"
+                      className={`secondary-button small ${draftCalculationMode === 'summary' ? 'is-active' : ''}`}
+                      onClick={() => setDraftCalculationMode('summary')}
+                    >
+                      快速
+                    </button>
+                    <button
+                      type="button"
+                      className={`secondary-button small ${draftCalculationMode === 'analysis' ? 'is-active' : ''}`}
+                      onClick={() => setDraftCalculationMode('analysis')}
+                    >
+                      基础
+                    </button>
+                    <button
+                      type="button"
+                      className={`secondary-button small ${draftCalculationMode === 'distribution' ? 'is-active' : ''}`}
+                      onClick={() => setDraftCalculationMode('distribution')}
+                    >
+                      分布
+                    </button>
+                    <button
+                      type="button"
+                      className={`secondary-button small ${draftCalculationMode === 'full' ? 'is-active' : ''}`}
+                      onClick={() => setDraftCalculationMode('full')}
+                    >
+                      完整
+                    </button>
+                  </div>
                 </div>
 
-                {(() => {
-                  const draftResult = calculateCombination(combinationModal.draft, {
-                    luckLevel: settings.luckLevel,
-                    rewardMultiplierPercent: settings.rewardMultiplierPercent,
-                  })
-                  const visibleManualOpenDistribution = draftResult.manualOpenResult?.payoutDistribution.filter(
+                {displayedDraftResult ? (() => {
+                  const visibleManualOpenDistribution = displayedDraftResult.manualOpenResult?.payoutDistribution.filter(
                     (bucket) => bucket.probability >= MIN_VISIBLE_DISTRIBUTION_PROBABILITY,
                   ) ?? []
-                  const visiblePayoutDistribution = draftResult.payoutDistribution.filter(
+                  const visiblePayoutDistribution = displayedDraftResult.payoutDistribution.filter(
                     (bucket) => bucket.probability >= MIN_VISIBLE_DISTRIBUTION_PROBABILITY,
                   )
-                  const hiddenDistributionCount = draftResult.payoutDistribution.length - visiblePayoutDistribution.length
-                  const hiddenManualDistributionCount = (draftResult.manualOpenResult?.payoutDistribution.length ?? 0) - visibleManualOpenDistribution.length
+                  const hiddenDistributionCount = displayedDraftResult.payoutDistribution.length - visiblePayoutDistribution.length
+                  const hiddenManualDistributionCount = (displayedDraftResult.manualOpenResult?.payoutDistribution.length ?? 0) - visibleManualOpenDistribution.length
 
-                  return draftResult.valid ? (
+                  return displayedDraftResult.valid ? (
                     <>
+                      {draftCalculationMode === 'auto' && effectiveDraftDetailLevel === 'summary' ? (
+                        <p className="money-unit-note">当前状态数较多，结果区已自动切换为快速模式。需要更细结果时，可手动切到“基础”“分布”或“完整”。</p>
+                      ) : null}
+                      {displayedDraftResult.detailLevel === 'summary' ? (
+                        <p className="money-unit-note">
+                          当前为快速模式，只展示核心收益指标和手开概览。
+                          {displayedDraftResult.isApproximate ? ` 已剪枝约 ${formatPercent(displayedDraftResult.prunedProbabilityMass)} 的低概率状态。` : ''}
+                        </p>
+                      ) : null}
+                      {effectiveDraftDetailLevel !== 'summary' && isDraftAsyncCalculating ? (
+                        <p className="money-unit-note">后台正在计算“{effectiveDraftDetailLevel === 'analysis' ? '基础' : effectiveDraftDetailLevel === 'distribution' ? '分布' : '完整'}”结果，当前先展示快速结果。</p>
+                      ) : null}
                       <div className="result-grid">
                         <article>
                           <span>期望奖惩</span>
-                          <strong className={draftResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(draftResult.expectedGross, modalUnit)}</strong>
+                          <strong className={displayedDraftResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(displayedDraftResult.expectedGross, modalUnit)}</strong>
                         </article>
                         <article>
                           <span>期望净收益</span>
-                          <strong className={draftResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(draftResult.expectedNet, modalUnit)}</strong>
+                          <strong className={displayedDraftResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(displayedDraftResult.expectedNet, modalUnit)}</strong>
                         </article>
                         <article>
                           <span>ROI</span>
-                          <strong className={draftResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(draftResult.roi)}</strong>
+                          <strong className={displayedDraftResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(displayedDraftResult.roi)}</strong>
                         </article>
                         <article>
                           <span>最高单次结果</span>
-                          <strong>{formatCurrencyByUnit(draftResult.maxReward, modalUnit)}</strong>
+                          <strong>{formatCurrencyByUnit(displayedDraftResult.maxReward, modalUnit)}</strong>
                         </article>
                       </div>
 
-                      {draftResult.manualOpenResult ? (
+                      {displayedDraftResult.manualOpenResult ? (
                         <>
                           <div className="section-header compact manual-open-results-header">
                             <div>
-                              <h4>可手开结果</h4>
+                              <h4>手开概览</h4>
                               <p>按“先看见符号，再选择只打开最优区域”的口径额外计算。</p>
                             </div>
                           </div>
                           <div className="result-grid manual-result-grid">
                             <article>
                               <span>手开期望奖惩</span>
-                              <strong className={draftResult.manualOpenResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(draftResult.manualOpenResult.expectedGross, modalUnit)}</strong>
+                              <strong className={displayedDraftResult.manualOpenResult.expectedGross >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(displayedDraftResult.manualOpenResult.expectedGross, modalUnit)}</strong>
                             </article>
                             <article>
                               <span>手开期望净收益</span>
-                              <strong className={draftResult.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(draftResult.manualOpenResult.expectedNet, modalUnit)}</strong>
+                              <strong className={displayedDraftResult.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatCurrencyByUnit(displayedDraftResult.manualOpenResult.expectedNet, modalUnit)}</strong>
                             </article>
                             <article>
                               <span>手开 ROI</span>
-                              <strong className={draftResult.manualOpenResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(draftResult.manualOpenResult.roi)}</strong>
+                              <strong className={displayedDraftResult.manualOpenResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(displayedDraftResult.manualOpenResult.roi)}</strong>
                             </article>
                             <article>
                               <span>手开最高结果</span>
-                              <strong>{formatCurrencyByUnit(draftResult.manualOpenResult.maxReward, modalUnit)}</strong>
+                              <strong>{formatCurrencyByUnit(displayedDraftResult.manualOpenResult.maxReward, modalUnit)}</strong>
                             </article>
                           </div>
                         </>
                       ) : null}
 
-                      <div className="details-grid">
+                      {displayedDraftResult.detailLevel !== 'summary' ? (
+                        <div className="details-grid">
                         <div>
                           <h4>规则贡献</h4>
                           <ul className="detail-list">
-                            {draftResult.ruleSummaries.map((summary) => (
+                            {displayedDraftResult.ruleSummaries.map((summary) => (
                               <li key={summary.ruleId}>
                                 <span>{summary.label}</span>
                                 <strong>{formatCurrencyByUnit(summary.expectedContribution, modalUnit)}</strong>
@@ -1823,6 +2022,7 @@ function App() {
                             ))}
                           </ul>
                         </div>
+                        {displayedDraftResult.detailLevel === 'distribution' || displayedDraftResult.detailLevel === 'full' ? (
                         <div>
                           <h4>结果分布</h4>
                           {hiddenDistributionCount > 0 ? (
@@ -1837,7 +2037,8 @@ function App() {
                             ))}
                           </ul>
                         </div>
-                        {draftResult.manualOpenResult ? (
+                        ) : null}
+                        {displayedDraftResult.detailLevel === 'full' && displayedDraftResult.manualOpenResult ? (
                           <div>
                             <h4>手开结果分布</h4>
                             {hiddenManualDistributionCount > 0 ? (
@@ -1853,19 +2054,20 @@ function App() {
                             </ul>
                           </div>
                         ) : null}
-                      </div>
+                        </div>
+                      ) : null}
                     </>
                   ) : (
                     <div className="issues-panel">
                       <h4>当前组合无法计算</h4>
                       <ul>
-                        {draftResult.issues.map((issue) => (
+                        {displayedDraftResult.issues.map((issue) => (
                           <li key={issue}>{issue}</li>
                         ))}
                       </ul>
                     </div>
                   )
-                })()}
+                })() : null}
               </section>
             </div>
           </div>
