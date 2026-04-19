@@ -53,6 +53,14 @@ function getAmountUnitLabel(unit: AmountUnit) {
       return '十垓'
     case 'Sp':
       return '秭'
+    case 'Oc':
+      return '穰'
+    case 'No':
+      return '沟'
+    case 'Dc':
+      return '涧'
+    case 'Ud':
+      return '正'
     default:
       return '基础值'
   }
@@ -1229,6 +1237,10 @@ function App() {
                           <option value="Qi">Qi</option>
                           <option value="Sx">Sx</option>
                           <option value="Sp">Sp</option>
+                          <option value="Oc">Oc</option>
+                          <option value="No">No</option>
+                          <option value="Dc">Dc</option>
+                          <option value="Ud">Ud</option>
                         </select>
                       </label>
                       <div className="group-action-buttons">

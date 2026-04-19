@@ -75,6 +75,10 @@ function normalizeAmountUnit(baseUnit?: AmountUnit) {
     || baseUnit === 'Qi'
     || baseUnit === 'Sx'
     || baseUnit === 'Sp'
+    || baseUnit === 'Oc'
+    || baseUnit === 'No'
+    || baseUnit === 'Dc'
+    || baseUnit === 'Ud'
     ? baseUnit
     : 'base'
 }
