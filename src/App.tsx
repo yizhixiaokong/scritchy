@@ -1040,64 +1040,322 @@ function App() {
 
   return (
     <main className="app-shell">
-      <section className="top-deck">
-        <section className="hero-panel">
-          <div className="hero-intro">
-            <div className="hero-copy-stack">
-              <span className="eyebrow">Scritchy Studio</span>
-              <h1>刮刮乐组合收益工作台</h1>
-              <p className="hero-copy">
-                用精确枚举而不是蒙特卡洛去核算每一种刮法的期望奖惩、净收益和 ROI。顶部统一控制全局运气等级与倍率，每张卡片继续保留独立等级、手开建议和分组单位。
-              </p>
+      <div className="page-layout">
+        <div className="page-main">
+          <section className="hero-panel">
+            <div className="hero-intro">
+              <div className="hero-copy-stack">
+                <span className="eyebrow">Scritchy Studio</span>
+                <h1>刮刮乐组合收益工作台</h1>
+                <p className="hero-copy">
+                  用精确枚举而不是蒙特卡洛去核算每一种刮法的期望奖惩、净收益和 ROI。顶部统一控制全局运气等级与倍率，每张卡片继续保留独立等级、手开建议和分组单位。
+                </p>
+              </div>
+              <div className="hero-signals">
+                <span className="chip">精确枚举</span>
+                <span className="chip">自动手开建议</span>
+                <span className="chip">IndexedDB 持久化</span>
+              </div>
             </div>
-            <div className="hero-signals">
-              <span className="chip">精确枚举</span>
-              <span className="chip">自动手开建议</span>
-              <span className="chip">IndexedDB 持久化</span>
+            <div className="hero-stats">
+              <article>
+                <span>启用组合</span>
+                <strong>{activeResults.length} / {combinations.length}</strong>
+                <small>{groups.length} 个分组正在管理不同票种</small>
+              </article>
+              <article>
+                <span>最佳净收益</span>
+                <strong>{bestNet ? formatCurrency(bestNet.result.expectedNet) : '待补全'}</strong>
+                <small>{bestNet?.combination.name ?? '暂无有效组合'}</small>
+              </article>
+              <article>
+                <span>最佳 ROI</span>
+                <strong>{bestRoi ? formatPercent(bestRoi.result.roi) : '待补全'}</strong>
+                <small>{bestRoi?.combination.name ?? '暂无有效组合'}</small>
+              </article>
             </div>
-          </div>
-          <div className="hero-stats">
-            <article>
-              <span>启用组合</span>
-              <strong>{activeResults.length} / {combinations.length}</strong>
-              <small>{groups.length} 个分组正在管理不同票种</small>
-            </article>
-            <article>
-              <span>最佳净收益</span>
-              <strong>{bestNet ? formatCurrency(bestNet.result.expectedNet) : '待补全'}</strong>
-              <small>{bestNet?.combination.name ?? '暂无有效组合'}</small>
-            </article>
-            <article>
-              <span>最佳 ROI</span>
-              <strong>{bestRoi ? formatPercent(bestRoi.result.roi) : '待补全'}</strong>
-              <small>{bestRoi?.combination.name ?? '暂无有效组合'}</small>
-            </article>
-          </div>
-        </section>
+          </section>
 
-        <div className="control-stack">
+          <section className="comparison-panel">
+            <div className="panel-heading">
+              <div>
+                <h2>组合对比</h2>
+                <p>当前按 {getLuckLevelLabel(settings.luckLevel)} 与全局倍率 {settings.rewardMultiplierPercent}% 计算期望奖惩、净收益和 ROI。</p>
+              </div>
+            </div>
+            <div className="comparison-table-wrap">
+              <table className="comparison-table">
+                <thead>
+                  <tr>
+                    <th>分组</th>
+                    <th>组合</th>
+                    <th>启用</th>
+                    <th>成本</th>
+                    <th>卡面等级</th>
+                    <th>卡面数量</th>
+                    <th>期望奖惩</th>
+                    <th>期望净收益</th>
+                    <th>ROI</th>
+                    <th>最高单次结果</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {results.map(({ combination, result }) => (
+                    <tr key={combination.id} className={!result.valid ? 'is-invalid' : combination.enabled ? '' : 'is-disabled'}>
+                      <td>{getGroupById(combination.groupId).name}</td>
+                      <td>{combination.name}</td>
+                      <td>{combination.enabled ? '启用' : '停用'}</td>
+                      <td>{formatGroupedCurrency(combination.cost, combination.groupId)}</td>
+                      <td>{getCardLevelLabel(combination.cardLevel)}</td>
+                      <td>{combination.scratchCount}</td>
+                      <td className={result.expectedGross >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedGross, combination.groupId) : '待修正'}</td>
+                      <td className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedNet, combination.groupId) : '待修正'}</td>
+                      <td className={result.roi >= 0 ? 'positive' : 'negative'}>{result.valid ? formatPercent(result.roi) : '待修正'}</td>
+                      <td>{result.valid ? formatGroupedCurrency(result.maxReward, combination.groupId) : '待修正'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="group-sections-section">
+            <div className="panel-heading group-sections-heading">
+              <div>
+                <h2>分组列表</h2>
+                <p>按票种或玩法拆分组合，分组内继续保留独立基础单位与组合配置。</p>
+              </div>
+              <button className="secondary-button" onClick={() => setGroups((current) => [...current, createGroup(`分组 ${current.length + 1}`)])}>
+                新增分组
+              </button>
+            </div>
+
+          <section className="group-sections">
+            {groups.map((group) => {
+              const groupResults = results.filter(({ combination }) => combination.groupId === group.id)
+              const activeGroupCount = groupResults.filter(({ combination }) => combination.enabled).length
+              const validGroupCount = groupResults.filter(({ result }) => result.valid).length
+              const isCollapsed = collapsedGroupIds.includes(group.id)
+
+              return (
+                <section key={group.id} className={`group-section ${isCollapsed ? 'is-collapsed' : ''}`}>
+                  <div className="group-section-header">
+                    <div className="group-section-copy">
+                      <input
+                        className="group-name-input"
+                        value={group.name}
+                        onChange={(event) =>
+                          setGroups((current) => current.map((entry) => (entry.id === group.id ? { ...entry, name: event.target.value } : entry)))
+                        }
+                      />
+                      <p>该分组内的金额输入和结果显示默认按 {getAmountUnitLabel(group.baseUnit)} 单位处理。</p>
+                      <div className="group-summary-chips">
+                        <span className="chip">{groupResults.length} 个组合</span>
+                        <span className="chip">{activeGroupCount} 个启用</span>
+                        <span className="chip">{validGroupCount} 个可计算</span>
+                      </div>
+                    </div>
+                    <div className="group-section-actions">
+                      <label className="group-unit-field">
+                        <span>基础单位</span>
+                        <select
+                          value={group.baseUnit}
+                          onChange={(event) =>
+                            setGroups((current) =>
+                              current.map((entry) =>
+                                entry.id === group.id
+                                  ? { ...entry, baseUnit: event.target.value as AmountUnit }
+                                  : entry,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="base">基础值</option>
+                          <option value="K">K</option>
+                          <option value="M">M</option>
+                          <option value="B">B</option>
+                          <option value="T">T</option>
+                          <option value="Qa">Qa</option>
+                          <option value="Qi">Qi</option>
+                          <option value="Sx">Sx</option>
+                          <option value="Sp">Sp</option>
+                        </select>
+                      </label>
+                      <div className="group-action-buttons">
+                        <button
+                          className="secondary-button"
+                          onClick={() =>
+                            setCollapsedGroupIds((current) =>
+                              current.includes(group.id)
+                                ? current.filter((entry) => entry !== group.id)
+                                : [...current, group.id],
+                            )
+                          }
+                        >
+                          {isCollapsed ? '展开分组' : '收起分组'}
+                        </button>
+                        <button className="secondary-button" onClick={() => openCreateModal(group.id)}>
+                          新增组合
+                        </button>
+                        <button
+                          className="secondary-button group-delete-button"
+                          onClick={() => {
+                            if (groups.length <= 1 || groupResults.length > 0) {
+                              return
+                            }
+                            setGroups((current) => current.filter((entry) => entry.id !== group.id))
+                          }}
+                          disabled={groups.length <= 1 || groupResults.length > 0}
+                        >
+                          删除分组
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {!isCollapsed ? <div className="cards-grid group-cards-grid">
+                    {groupResults.map(({ combination, result }) => (
+                      <article key={combination.id} className={`combo-card ${combination.enabled ? '' : 'is-disabled'}`}>
+                <div className="combo-summary">
+                  <div className="summary-main">
+                    <div className="summary-heading">
+                      <label className="toggle-switch toggle-switch-top" aria-label={`${combination.name || '当前组合'}启用状态`}>
+                        <input
+                          type="checkbox"
+                          checked={combination.enabled}
+                          onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, enabled: event.target.checked }))}
+                        />
+                        <span className="toggle-track">
+                          <span className="toggle-thumb" />
+                        </span>
+                        <span className="toggle-label">{combination.enabled ? '已启用' : '已停用'}</span>
+                      </label>
+                      <h2>{combination.name || '未命名组合'}</h2>
+                    </div>
+                    <p className="summary-copy">{combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位 · 当前按 {getLuckLevelLabel(settings.luckLevel)}</p>
+                    <div className="summary-badges">
+                      {getCombinationBadges(combination, result).map((badge) => (
+                        <span key={`${combination.id}-${badge.label}`} className={`summary-badge tone-${badge.tone}`}>
+                          {badge.label}
+                        </span>
+                      ))}
+                    </div>
+                    {!result.valid ? <p className="summary-warning">有 {result.issues.length} 个校验问题待修正</p> : null}
+                  </div>
+                  <div className="summary-column summary-column-meta">
+                    <div className="summary-level-strip">
+                      <div className="level-copy">
+                        <span>卡面等级</span>
+                        <small>
+                          当前按 x{getCardLevelMultiplier(combination.cardLevel).toFixed(2)} 倍结算，单项奖惩使用 A({combination.cardLevel})=round(base×1.3^{combination.cardLevel}) 取整
+                        </small>
+                      </div>
+                      <div className="level-side">
+                        <div className="level-badge">
+                          <strong>{getCardLevelLabel(combination.cardLevel)}</strong>
+                        </div>
+                        <div className="level-stepper-vertical">
+                          <button
+                            className="secondary-button small level-arrow-button"
+                            onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: current.cardLevel + 1 }))}
+                            aria-label="提升卡面等级"
+                          >
+                            <span className="level-arrow level-arrow-up" aria-hidden="true">
+                              <ChevronIcon direction="right" />
+                            </span>
+                          </button>
+                          <button
+                            className="secondary-button small level-arrow-button"
+                            onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.max(0, current.cardLevel - 1) }))}
+                            disabled={combination.cardLevel <= 0}
+                            aria-label="降低卡面等级"
+                          >
+                            <span className="level-arrow level-arrow-down" aria-hidden="true">
+                              <ChevronIcon direction="right" />
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="summary-column summary-column-data">
+                    <div className="summary-metrics">
+                      <article>
+                        <span>成本</span>
+                        <strong>{formatGroupedCurrency(combination.cost, combination.groupId)}</strong>
+                      </article>
+                      <article>
+                        <span>单次最高结果</span>
+                        <strong className={result.maxReward >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.maxReward, combination.groupId) : '待修正'}</strong>
+                      </article>
+                      <article>
+                        <span>期望净收益</span>
+                        <strong className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedNet, combination.groupId) : '待修正'}</strong>
+                      </article>
+                      <article>
+                        <span>ROI</span>
+                        <strong className={result.roi >= 0 ? 'positive' : 'negative'}>{result.valid ? formatPercent(result.roi) : '待修正'}</strong>
+                      </article>
+                      {result.valid && result.manualOpenResult ? (
+                        <>
+                          <article>
+                            <span>手开期望净收益</span>
+                            <strong className={result.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatGroupedCurrency(result.manualOpenResult.expectedNet, combination.groupId)}</strong>
+                          </article>
+                          <article>
+                            <span>手开 ROI</span>
+                            <strong className={result.manualOpenResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(result.manualOpenResult.roi)}</strong>
+                          </article>
+                        </>
+                      ) : null}
+                    </div>
+                    <div className="card-actions compact-actions">
+                      <button className="primary-button action-edit-button" onClick={() => openEditModal(combination)}>
+                        编辑组合
+                      </button>
+                      <button
+                        className="text-button danger"
+                        onClick={() => {
+                          if (combinations.length === 1) {
+                            return
+                          }
+
+                          const confirmed = window.confirm(`确定删除组合“${combination.name || '未命名组合'}”吗？`)
+                          if (!confirmed) {
+                            return
+                          }
+
+                          setCombinations((current) => current.filter((entry) => entry.id !== combination.id))
+                        }}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </article>
+                    ))}
+                    <article className="combo-card combo-card-add" aria-label="新增组合占位卡片">
+                      <button className="add-card-button" onClick={() => openCreateModal(group.id)} aria-label="新增组合">
+                        <span className="add-card-kicker">Create</span>
+                        <span className="add-card-plus">
+                          <AddCombinationIcon />
+                        </span>
+                        <span className="add-card-text">新增组合</span>
+                        <span className="add-card-subtitle">从空白配置开始，添加新的刮法、档位和奖惩规则</span>
+                      </button>
+                    </article>
+                  </div> : null}
+                </section>
+              )
+            })}
+          </section>
+          </section>
+        </div>
+
+        <aside className="control-sidebar" aria-label="全局操作侧栏">
+          <div className="control-stack">
           <section className="toolbar toolbar-grid">
-            <button
-              className="secondary-button toolbar-button"
-              onClick={() => {
-                const confirmed = window.confirm('确定重置为示例组合吗？当前已有配置会被替换。')
-                if (!confirmed) {
-                  return
-                }
-
-                const nextSeed = createExampleSeed(settings.luckLevels)
-                setGroups(nextSeed.groups)
-                setCombinations(nextSeed.combinations)
-              }}
-            >
-              重置示例
-            </button>
-            <button
-              className="secondary-button toolbar-button"
-              onClick={() => setGroups((current) => [...current, createGroup(`分组 ${current.length + 1}`)])}
-            >
-              新增分组
-            </button>
             <button className="secondary-button toolbar-button" onClick={() => exportCombinations(groups, combinations)}>
               导出 JSON
             </button>
@@ -1109,8 +1367,14 @@ function App() {
 
           {notice ? <p className="notice-banner">{notice}</p> : null}
 
-          <section className="global-controls">
-            <article className="global-control-card global-luck-card">
+          <section className="progress-panel" aria-label="本轮进度">
+            <div className="progress-panel-header">
+              <h3>本轮进度</h3>
+              <p>统一管理这一轮的全局运气、倍率与重开动作。</p>
+            </div>
+
+            <div className="progress-panel-sections">
+            <article className="global-control-card progress-section global-luck-card">
               <div className="control-card-header">
                 <span className="control-card-label">全局运气等级</span>
               </div>
@@ -1157,7 +1421,7 @@ function App() {
                 </div>
               </div>
             </article>
-            <article className="global-control-card global-multiplier-card">
+            <article className="global-control-card progress-section global-multiplier-card">
               <div className="control-card-header">
                 <span className="control-card-label">全局倍率</span>
               </div>
@@ -1187,285 +1451,22 @@ function App() {
                 <span className="control-meta-chip">成本保持原值</span>
               </div>
             </article>
-            <article className="global-control-card restart-control-card">
+            <article className="global-control-card progress-section restart-control-card">
               <div className="control-card-header">
-                <span className="control-card-label">本轮进度</span>
+                <span className="control-card-label">快速重开</span>
               </div>
               <div className="restart-control-body control-card-body">
-                <strong>快速重开</strong>
                 <p>把全局运气等级和所有组合卡面等级一键归零，但保留等级上限与现有配置。</p>
               </div>
               <button className="restart-button" onClick={resetRunProgress}>
                 重开
               </button>
             </article>
-          </section>
-        </div>
-      </section>
-
-      <section className="comparison-panel">
-        <div className="panel-heading">
-          <div>
-            <h2>组合对比</h2>
-            <p>当前按 {getLuckLevelLabel(settings.luckLevel)} 与全局倍率 {settings.rewardMultiplierPercent}% 计算期望奖惩、净收益和 ROI。</p>
-          </div>
-        </div>
-        <div className="comparison-table-wrap">
-          <table className="comparison-table">
-            <thead>
-              <tr>
-                <th>分组</th>
-                <th>组合</th>
-                <th>启用</th>
-                <th>成本</th>
-                <th>卡面等级</th>
-                <th>卡面数量</th>
-                <th>期望奖惩</th>
-                <th>期望净收益</th>
-                <th>ROI</th>
-                <th>最高单次结果</th>
-              </tr>
-            </thead>
-            <tbody>
-              {results.map(({ combination, result }) => (
-                <tr key={combination.id} className={!result.valid ? 'is-invalid' : combination.enabled ? '' : 'is-disabled'}>
-                  <td>{getGroupById(combination.groupId).name}</td>
-                  <td>{combination.name}</td>
-                  <td>{combination.enabled ? '启用' : '停用'}</td>
-                  <td>{formatGroupedCurrency(combination.cost, combination.groupId)}</td>
-                  <td>{getCardLevelLabel(combination.cardLevel)}</td>
-                  <td>{combination.scratchCount}</td>
-                  <td className={result.expectedGross >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedGross, combination.groupId) : '待修正'}</td>
-                  <td className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedNet, combination.groupId) : '待修正'}</td>
-                  <td className={result.roi >= 0 ? 'positive' : 'negative'}>{result.valid ? formatPercent(result.roi) : '待修正'}</td>
-                  <td>{result.valid ? formatGroupedCurrency(result.maxReward, combination.groupId) : '待修正'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="group-sections">
-        {groups.map((group) => {
-          const groupResults = results.filter(({ combination }) => combination.groupId === group.id)
-          const activeGroupCount = groupResults.filter(({ combination }) => combination.enabled).length
-          const validGroupCount = groupResults.filter(({ result }) => result.valid).length
-          const isCollapsed = collapsedGroupIds.includes(group.id)
-
-          return (
-            <section key={group.id} className={`group-section ${isCollapsed ? 'is-collapsed' : ''}`}>
-              <div className="group-section-header">
-                <div className="group-section-copy">
-                  <input
-                    className="group-name-input"
-                    value={group.name}
-                    onChange={(event) =>
-                      setGroups((current) => current.map((entry) => (entry.id === group.id ? { ...entry, name: event.target.value } : entry)))
-                    }
-                  />
-                  <p>该分组内的金额输入和结果显示默认按 {getAmountUnitLabel(group.baseUnit)} 单位处理。</p>
-                  <div className="group-summary-chips">
-                    <span className="chip">{groupResults.length} 个组合</span>
-                    <span className="chip">{activeGroupCount} 个启用</span>
-                    <span className="chip">{validGroupCount} 个可计算</span>
-                  </div>
-                </div>
-                <div className="group-section-actions">
-                  <label className="group-unit-field">
-                    <span>基础单位</span>
-                    <select
-                      value={group.baseUnit}
-                      onChange={(event) =>
-                        setGroups((current) =>
-                          current.map((entry) =>
-                            entry.id === group.id
-                              ? { ...entry, baseUnit: event.target.value as AmountUnit }
-                              : entry,
-                          ),
-                        )
-                      }
-                    >
-                      <option value="base">基础值</option>
-                      <option value="K">K</option>
-                      <option value="M">M</option>
-                      <option value="B">B</option>
-                      <option value="T">T</option>
-                      <option value="Qa">Qa</option>
-                      <option value="Qi">Qi</option>
-                      <option value="Sx">Sx</option>
-                      <option value="Sp">Sp</option>
-                    </select>
-                  </label>
-                  <div className="group-action-buttons">
-                    <button
-                      className="secondary-button"
-                      onClick={() =>
-                        setCollapsedGroupIds((current) =>
-                          current.includes(group.id)
-                            ? current.filter((entry) => entry !== group.id)
-                            : [...current, group.id],
-                        )
-                      }
-                    >
-                      {isCollapsed ? '展开分组' : '收起分组'}
-                    </button>
-                    <button className="secondary-button" onClick={() => openCreateModal(group.id)}>
-                      新增组合
-                    </button>
-                    <button
-                      className="secondary-button group-delete-button"
-                      onClick={() => {
-                        if (groups.length <= 1 || groupResults.length > 0) {
-                          return
-                        }
-                        setGroups((current) => current.filter((entry) => entry.id !== group.id))
-                      }}
-                      disabled={groups.length <= 1 || groupResults.length > 0}
-                    >
-                      删除分组
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {!isCollapsed ? <div className="cards-grid group-cards-grid">
-                {groupResults.map(({ combination, result }) => (
-                  <article key={combination.id} className={`combo-card ${combination.enabled ? '' : 'is-disabled'}`}>
-            <div className="combo-summary">
-              <div className="summary-main">
-                <div className="summary-heading">
-                  <label className="toggle-switch toggle-switch-top" aria-label={`${combination.name || '当前组合'}启用状态`}>
-                    <input
-                      type="checkbox"
-                      checked={combination.enabled}
-                      onChange={(event) => updateCombination(combination.id, (current) => ({ ...current, enabled: event.target.checked }))}
-                    />
-                    <span className="toggle-track">
-                      <span className="toggle-thumb" />
-                    </span>
-                    <span className="toggle-label">{combination.enabled ? '已启用' : '已停用'}</span>
-                  </label>
-                  <h2>{combination.name || '未命名组合'}</h2>
-                </div>
-                <p className="summary-copy">{combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位 · 当前按 {getLuckLevelLabel(settings.luckLevel)}</p>
-                <div className="summary-badges">
-                  {getCombinationBadges(combination, result).map((badge) => (
-                    <span key={`${combination.id}-${badge.label}`} className={`summary-badge tone-${badge.tone}`}>
-                      {badge.label}
-                    </span>
-                  ))}
-                </div>
-                {!result.valid ? <p className="summary-warning">有 {result.issues.length} 个校验问题待修正</p> : null}
-              </div>
-              <div className="summary-column summary-column-meta">
-                <div className="summary-level-strip">
-                  <div className="level-copy">
-                    <span>卡面等级</span>
-                    <small>
-                      当前按 x{getCardLevelMultiplier(combination.cardLevel).toFixed(2)} 倍结算，单项奖惩使用 A({combination.cardLevel})=round(base×1.3^{combination.cardLevel}) 取整
-                    </small>
-                  </div>
-                  <div className="level-side">
-                    <div className="level-badge">
-                      <strong>{getCardLevelLabel(combination.cardLevel)}</strong>
-                    </div>
-                    <div className="level-stepper-vertical">
-                      <button
-                        className="secondary-button small level-arrow-button"
-                        onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: current.cardLevel + 1 }))}
-                        aria-label="提升卡面等级"
-                      >
-                        <span className="level-arrow level-arrow-up" aria-hidden="true">
-                          <ChevronIcon direction="right" />
-                        </span>
-                      </button>
-                      <button
-                        className="secondary-button small level-arrow-button"
-                        onClick={() => updateCombination(combination.id, (current) => ({ ...current, cardLevel: Math.max(0, current.cardLevel - 1) }))}
-                        disabled={combination.cardLevel <= 0}
-                        aria-label="降低卡面等级"
-                      >
-                        <span className="level-arrow level-arrow-down" aria-hidden="true">
-                          <ChevronIcon direction="right" />
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="summary-column summary-column-data">
-                <div className="summary-metrics">
-                  <article>
-                    <span>成本</span>
-                    <strong>{formatGroupedCurrency(combination.cost, combination.groupId)}</strong>
-                  </article>
-                  <article>
-                    <span>单次最高结果</span>
-                    <strong className={result.maxReward >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.maxReward, combination.groupId) : '待修正'}</strong>
-                  </article>
-                  <article>
-                    <span>期望净收益</span>
-                    <strong className={result.expectedNet >= 0 ? 'positive' : 'negative'}>{result.valid ? formatGroupedCurrency(result.expectedNet, combination.groupId) : '待修正'}</strong>
-                  </article>
-                  <article>
-                    <span>ROI</span>
-                    <strong className={result.roi >= 0 ? 'positive' : 'negative'}>{result.valid ? formatPercent(result.roi) : '待修正'}</strong>
-                  </article>
-                  {result.valid && result.manualOpenResult ? (
-                    <>
-                      <article>
-                        <span>手开期望净收益</span>
-                        <strong className={result.manualOpenResult.expectedNet >= 0 ? 'positive' : 'negative'}>{formatGroupedCurrency(result.manualOpenResult.expectedNet, combination.groupId)}</strong>
-                      </article>
-                      <article>
-                        <span>手开 ROI</span>
-                        <strong className={result.manualOpenResult.roi >= 0 ? 'positive' : 'negative'}>{formatPercent(result.manualOpenResult.roi)}</strong>
-                      </article>
-                    </>
-                  ) : null}
-                </div>
-                <div className="card-actions compact-actions">
-                  <button className="primary-button action-edit-button" onClick={() => openEditModal(combination)}>
-                    编辑组合
-                  </button>
-                  <button
-                    className="text-button danger"
-                    onClick={() => {
-                      if (combinations.length === 1) {
-                        return
-                      }
-
-                      const confirmed = window.confirm(`确定删除组合“${combination.name || '未命名组合'}”吗？`)
-                      if (!confirmed) {
-                        return
-                      }
-
-                      setCombinations((current) => current.filter((entry) => entry.id !== combination.id))
-                    }}
-                  >
-                    删除
-                  </button>
-                </div>
-              </div>
             </div>
-          </article>
-                ))}
-                <article className="combo-card combo-card-add" aria-label="新增组合占位卡片">
-                  <button className="add-card-button" onClick={() => openCreateModal(group.id)} aria-label="新增组合">
-                    <span className="add-card-kicker">Create</span>
-                    <span className="add-card-plus">
-                      <AddCombinationIcon />
-                    </span>
-                    <span className="add-card-text">新增组合</span>
-                    <span className="add-card-subtitle">从空白配置开始，添加新的刮法、档位和奖惩规则</span>
-                  </button>
-                </article>
-              </div> : null}
-            </section>
-          )
-        })}
-      </section>
+          </section>
+          </div>
+        </aside>
+      </div>
 
       {combinationModal ? (
         <div
