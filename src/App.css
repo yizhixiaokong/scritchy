@@ -949,7 +949,7 @@
 .summary-level-strip {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 156px;
+  grid-template-columns: minmax(0, 1fr) 176px;
   align-items: stretch;
   gap: 18px;
   padding: 16px;
@@ -985,7 +985,7 @@
   align-content: center;
   align-self: stretch;
   min-height: 100%;
-  width: 156px;
+  width: 176px;
   padding-left: 8px;
 }
 
@@ -994,7 +994,7 @@
   justify-items: end;
   align-content: center;
   gap: 0;
-  min-width: 110px;
+  min-width: 130px;
   padding: 0;
 }
 
@@ -1003,6 +1003,7 @@
   line-height: 0.95;
   color: var(--ink-soft);
   text-align: right;
+  white-space: nowrap;
 }
 
 .level-stepper-vertical {
