@@ -15,6 +15,10 @@ const AMOUNT_UNIT_SCALE_MAP: Record<AmountUnit, number> = {
   M: 1_000_000,
   B: 1_000_000_000,
   T: 1_000_000_000_000,
+  Qa: 1_000_000_000_000_000,
+  Qi: 1_000_000_000_000_000_000,
+  Sx: 1_000_000_000_000_000_000_000,
+  Sp: 1_000_000_000_000_000_000_000_000,
 }
 
 export function getAmountUnitScale(unit: AmountUnit) {
@@ -34,6 +38,10 @@ export function formatCompactCurrency(value: number) {
   const sign = value < 0 ? '-' : ''
 
   const compactUnits = [
+    { threshold: 1_000_000_000_000_000_000_000_000, suffix: 'Sp' },
+    { threshold: 1_000_000_000_000_000_000_000, suffix: 'Sx' },
+    { threshold: 1_000_000_000_000_000_000, suffix: 'Qi' },
+    { threshold: 1_000_000_000_000_000, suffix: 'Qa' },
     { threshold: 1_000_000_000_000, suffix: 'T' },
     { threshold: 1_000_000_000, suffix: 'B' },
     { threshold: 1_000_000, suffix: 'M' },

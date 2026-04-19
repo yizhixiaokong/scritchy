@@ -65,7 +65,16 @@ function createDefaultProbabilityMap(probabilityInput = '0') {
 }
 
 function normalizeAmountUnit(baseUnit?: AmountUnit) {
-  return baseUnit === 'K' || baseUnit === 'M' || baseUnit === 'B' || baseUnit === 'T' ? baseUnit : 'base'
+  return baseUnit === 'K'
+    || baseUnit === 'M'
+    || baseUnit === 'B'
+    || baseUnit === 'T'
+    || baseUnit === 'Qa'
+    || baseUnit === 'Qi'
+    || baseUnit === 'Sx'
+    || baseUnit === 'Sp'
+    ? baseUnit
+    : 'base'
 }
 
 function createDefaultGroup(): CombinationGroup {

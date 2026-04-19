@@ -1,6 +1,6 @@
 export type LuckProbabilityMap = Record<string, string>
 
-export type AmountUnit = 'base' | 'K' | 'M' | 'B' | 'T'
+export type AmountUnit = 'base' | 'K' | 'M' | 'B' | 'T' | 'Qa' | 'Qi' | 'Sx' | 'Sp'
 
 export type CombinationGroup = {
   id: string
