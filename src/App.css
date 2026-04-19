@@ -355,6 +355,10 @@
   background: var(--panel-surface);
 }
 
+.global-luck-card {
+  gap: 16px;
+}
+
 .control-card-header {
   display: flex;
   align-items: center;
@@ -390,6 +394,13 @@
 
 .luck-card-footer .control-card-note {
   margin: 0;
+}
+
+.global-luck-stepper {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 16px;
 }
 
 .restart-control-card {
@@ -487,7 +498,49 @@
 
 .global-luck-display {
   justify-items: start;
-  gap: 6px;
+  align-content: center;
+  gap: 4px;
+  min-height: 92px;
+  padding: 16px 18px;
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at top right, rgba(180, 116, 61, 0.1), transparent 48%),
+    linear-gradient(180deg, rgba(255, 252, 247, 0.82), rgba(245, 238, 227, 0.72));
+  border: 1px solid rgba(86, 74, 59, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.global-luck-kicker {
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(86, 74, 59, 0.72);
+}
+
+.global-luck-display strong {
+  font-size: 1.95rem;
+  line-height: 1;
+}
+
+.global-luck-stepper-button {
+  min-width: 58px;
+  min-height: 92px;
+  border-radius: 22px;
+  background: rgba(255, 252, 247, 0.56);
+}
+
+.global-luck-stepper-button:hover {
+  background: rgba(250, 245, 237, 0.9);
+}
+
+.global-luck-card .control-card-footer {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.global-luck-card .control-card-note {
+  max-width: 44ch;
 }
 
 .editor-luck-display {

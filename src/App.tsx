@@ -947,14 +947,14 @@ function App() {
           {notice ? <p className="notice-banner">{notice}</p> : null}
 
           <section className="global-controls">
-            <article className="global-control-card">
+            <article className="global-control-card global-luck-card">
               <div className="control-card-header">
                 <span className="control-card-label">全局运气等级</span>
               </div>
               <div className="control-card-body">
-                <div className="stepper-row luck-stepper">
+                <div className="stepper-row luck-stepper global-luck-stepper">
                   <button
-                    className="secondary-button small stepper-button"
+                    className="secondary-button small stepper-button global-luck-stepper-button"
                     onClick={() => shiftGlobalLuckLevel(-1)}
                     disabled={settings.luckLevel === settings.luckLevels[0]}
                     aria-label="切换到更低的全局运气等级"
@@ -962,13 +962,14 @@ function App() {
                     <ChevronIcon direction="left" />
                   </button>
                   <div className="luck-display global-luck-display" aria-live="polite">
+                    <span className="global-luck-kicker">当前全局等级</span>
                     <strong>{getLuckLevelLabel(settings.luckLevel)}</strong>
                     <small className="luck-display-meta">
                       当前 {settings.luckLevel} / 上限 {maxGlobalLuckLevel}
                     </small>
                   </div>
                   <button
-                    className="secondary-button small stepper-button"
+                    className="secondary-button small stepper-button global-luck-stepper-button"
                     onClick={() => shiftGlobalLuckLevel(1)}
                     disabled={settings.luckLevel === settings.luckLevels[settings.luckLevels.length - 1]}
                     aria-label="切换到更高的全局运气等级"
