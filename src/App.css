@@ -1224,6 +1224,56 @@
   line-height: 1.55;
 }
 
+.summary-positive-start-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.summary-positive-start-card strong {
+  font-size: clamp(1.15rem, 1.4vw, 1.45rem);
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-positive-start-card small {
+  line-height: 1.45;
+}
+
+.summary-positive-start-kicker {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.summary-positive-start-card.tone-good {
+  color: #f4fbf6;
+  background:
+    radial-gradient(circle at top right, rgba(132, 214, 168, 0.22), transparent 38%),
+    linear-gradient(135deg, rgba(24, 84, 60, 0.98), rgba(34, 118, 82, 0.94));
+  border-color: rgba(79, 166, 119, 0.34);
+}
+
+.summary-positive-start-card.tone-warn {
+  color: #5d3515;
+  background:
+    radial-gradient(circle at top right, rgba(233, 190, 123, 0.24), transparent 38%),
+    linear-gradient(135deg, rgba(252, 238, 210, 0.98), rgba(244, 222, 181, 0.92));
+  border-color: rgba(184, 127, 48, 0.26);
+}
+
+.summary-positive-start-card.tone-bad {
+  color: #fff5f2;
+  background:
+    radial-gradient(circle at top right, rgba(228, 148, 135, 0.24), transparent 38%),
+    linear-gradient(135deg, rgba(127, 54, 54, 0.98), rgba(154, 73, 61, 0.92));
+  border-color: rgba(190, 110, 99, 0.28);
+}
+
 .summary-badges {
   gap: 10px;
   align-items: flex-start;

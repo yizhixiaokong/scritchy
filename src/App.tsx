@@ -302,6 +302,11 @@ type ComboBadge = {
   tone: 'neutral' | 'good' | 'warn' | 'bad'
 }
 
+type PositiveLuckInfo = {
+  firstPositiveLevel: number | null
+  currentPositive: boolean
+}
+
 type CombinationModalState = {
   mode: 'create' | 'edit'
   draft: CombinationConfig
@@ -795,6 +800,38 @@ function App() {
     })),
     [combinations, settings.luckLevel, settings.rewardMultiplierPercent],
   )
+
+  const positiveLuckInfoByCombinationId = useMemo(() => {
+    const nextMap = new Map<string, PositiveLuckInfo>()
+
+    combinations.forEach((combination) => {
+      let firstPositiveLevel: number | null = null
+
+      for (const level of settings.luckLevels) {
+        const summaryResult = calculateCombinationCached(combination, {
+          luckLevel: level,
+          rewardMultiplierPercent: settings.rewardMultiplierPercent,
+          detailLevel: 'summary',
+        })
+
+        if (!summaryResult.valid) {
+          continue
+        }
+
+        if (summaryResult.expectedNet > 0) {
+          firstPositiveLevel = level
+          break
+        }
+      }
+
+      nextMap.set(combination.id, {
+        firstPositiveLevel,
+        currentPositive: firstPositiveLevel !== null && settings.luckLevel >= firstPositiveLevel,
+      })
+    })
+
+    return nextMap
+  }, [combinations, settings.luckLevels, settings.luckLevel, settings.rewardMultiplierPercent])
 
   const activeResults = results.filter((entry) => entry.combination.enabled)
   const validResults = activeResults.filter((entry) => entry.result.valid)
@@ -1301,6 +1338,47 @@ function App() {
                       <h2>{combination.name || '未命名组合'}</h2>
                     </div>
                     <p className="summary-copy">{combination.scratchCount} 格 · {combination.symbols.length} 个符号 · {combination.tiers.length} 个固定档位 · 当前按 {getLuckLevelLabel(settings.luckLevel)}</p>
+                    {(() => {
+                      const positiveLuckInfo = positiveLuckInfoByCombinationId.get(combination.id)
+
+                      if (!result.valid || !positiveLuckInfo) {
+                        return null
+                      }
+
+                      const firstPositiveLevel = positiveLuckInfo.firstPositiveLevel
+
+                      if (firstPositiveLevel === null) {
+                        return (
+                          <div className="summary-positive-start-card tone-bad">
+                            <span className="summary-positive-start-kicker">首次转正运气等级</span>
+                            <strong>当前配置下未转正</strong>
+                            <small>在已配置的运气等级范围内，期望净收益始终不为正。</small>
+                          </div>
+                        )
+                      }
+
+                      if (positiveLuckInfo.currentPositive) {
+                        return (
+                          <div className="summary-positive-start-card tone-good">
+                            <span className="summary-positive-start-kicker">首次转正运气等级</span>
+                            <strong>{getLuckLevelLabel(firstPositiveLevel)}</strong>
+                            <small>
+                              {settings.luckLevel === firstPositiveLevel
+                                ? '当前这一档开始转正。'
+                                : `当前已超过转正线 ${settings.luckLevel - firstPositiveLevel} 档。`}
+                            </small>
+                          </div>
+                        )
+                      }
+
+                      return (
+                        <div className="summary-positive-start-card tone-warn">
+                          <span className="summary-positive-start-kicker">首次转正运气等级</span>
+                          <strong>{getLuckLevelLabel(firstPositiveLevel)}</strong>
+                          <small>距离转正还差 {firstPositiveLevel - settings.luckLevel} 档运气。</small>
+                        </div>
+                      )
+                    })()}
                     <div className="summary-badges">
                       {getCombinationBadges(combination, result).map((badge) => (
                         <span key={`${combination.id}-${badge.label}`} className={`summary-badge tone-${badge.tone}`}>
