@@ -1,4 +1,13 @@
 import { applyCardLevelToReward, MAX_CARD_LEVEL, normalizeCardLevel } from './gameConfig'
+import {
+  compareDecimalValues,
+  decimalToApproxNumber,
+  formatCompactCurrency as formatCompactCurrencyExact,
+  formatCurrency as formatCurrencyExact,
+  formatCurrencyByUnit as formatCurrencyByUnitExact,
+  getAmountUnitScale as getAmountUnitScaleExact,
+  isValidStoredDecimal,
+} from './money'
 import type { AmountUnit, CalculationDetailLevel, CalculationResult, CombinationConfig, ManualOpenResult, MatchTier, SymbolConfig, SymbolReward, SymbolRewardMode } from '../types'
 
 const EPSILON = 1e-12
@@ -23,24 +32,8 @@ type CappedState = {
 
 const calculationCache = new Map<string, CalculationResult>()
 
-const AMOUNT_UNIT_SCALE_MAP: Record<AmountUnit, number> = {
-  base: 1,
-  K: 1_000,
-  M: 1_000_000,
-  B: 1_000_000_000,
-  T: 1_000_000_000_000,
-  Qa: 1_000_000_000_000_000,
-  Qi: 1_000_000_000_000_000_000,
-  Sx: 1_000_000_000_000_000_000_000,
-  Sp: 1_000_000_000_000_000_000_000_000,
-  Oc: 1_000_000_000_000_000_000_000_000_000,
-  No: 1_000_000_000_000_000_000_000_000_000_000,
-  Dc: 1_000_000_000_000_000_000_000_000_000_000_000,
-  Ud: 1_000_000_000_000_000_000_000_000_000_000_000_000,
-}
-
 export function getAmountUnitScale(unit: AmountUnit) {
-  return AMOUNT_UNIT_SCALE_MAP[unit]
+  return getAmountUnitScaleExact(unit)
 }
 
 export function formatPercent(value: number) {
@@ -51,68 +44,16 @@ function trimTrailingZeros(value: string) {
   return value.replace(/\.0+$|(\.\d*[1-9])0+$/, '$1')
 }
 
-export function formatCompactCurrency(value: number) {
-  const absoluteValue = Math.abs(value)
-  const sign = value < 0 ? '-' : ''
-
-  const compactUnits = [
-    { threshold: 1_000_000_000_000_000_000_000_000_000_000_000_000, suffix: 'Ud' },
-    { threshold: 1_000_000_000_000_000_000_000_000_000_000_000, suffix: 'Dc' },
-    { threshold: 1_000_000_000_000_000_000_000_000_000_000, suffix: 'No' },
-    { threshold: 1_000_000_000_000_000_000_000_000_000, suffix: 'Oc' },
-    { threshold: 1_000_000_000_000_000_000_000_000, suffix: 'Sp' },
-    { threshold: 1_000_000_000_000_000_000_000, suffix: 'Sx' },
-    { threshold: 1_000_000_000_000_000_000, suffix: 'Qi' },
-    { threshold: 1_000_000_000_000_000, suffix: 'Qa' },
-    { threshold: 1_000_000_000_000, suffix: 'T' },
-    { threshold: 1_000_000_000, suffix: 'B' },
-    { threshold: 1_000_000, suffix: 'M' },
-    { threshold: 1_000, suffix: 'K' },
-  ]
-
-  const unit = compactUnits.find((entry) => absoluteValue >= entry.threshold)
-  if (!unit) {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 2,
-    }).format(value)
-  }
-
-  const scaledValue = absoluteValue / unit.threshold
-  const fractionDigits = scaledValue >= 100 ? 0 : scaledValue >= 10 ? 1 : 2
-  return `${sign}$${trimTrailingZeros(scaledValue.toFixed(fractionDigits))}${unit.suffix}`
+export function formatCompactCurrency(value: string | number) {
+  return formatCompactCurrencyExact(value)
 }
 
-export function formatCurrency(value: number) {
-  const fullCurrency = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2,
-  }).format(value)
-  const compactCurrency = formatCompactCurrency(value)
-
-  return compactCurrency === fullCurrency
-    ? fullCurrency
-    : `${fullCurrency} (${compactCurrency})`
+export function formatCurrency(value: string | number) {
+  return formatCurrencyExact(value)
 }
 
-export function formatCurrencyByUnit(value: number, unit: AmountUnit) {
-  if (unit === 'base') {
-    return formatCurrency(value)
-  }
-
-  const scale = getAmountUnitScale(unit)
-  const scaledValue = value / scale
-  const sign = scaledValue < 0 ? '-' : ''
-  const absoluteScaledValue = Math.abs(scaledValue)
-  const fractionDigits = absoluteScaledValue >= 100 ? 0 : absoluteScaledValue >= 10 ? 1 : 2
-  const shortValue = `${sign}$${trimTrailingZeros(absoluteScaledValue.toFixed(fractionDigits))}${unit}`
-  const compactValue = formatCompactCurrency(value)
-
-  return compactValue === shortValue
-    ? shortValue
-    : `${shortValue} (${compactValue})`
+export function formatCurrencyByUnit(value: string | number, unit: AmountUnit) {
+  return formatCurrencyByUnitExact(value, unit)
 }
 
 export function parseProbabilityInput(input: string): number | null {
@@ -173,10 +114,10 @@ function getRewardMode(rewardEntry: SymbolReward): SymbolRewardMode {
 
 function getScaledRewardValue(rewardEntry: SymbolReward, cardLevel: number, globalRewardScale: number) {
   if (getRewardMode(rewardEntry) === 'multiplier') {
-    return rewardEntry.reward
+    return decimalToApproxNumber(rewardEntry.reward)
   }
 
-  return applyCardLevelToReward(rewardEntry.reward, normalizeCardLevel(cardLevel)) * globalRewardScale
+  return applyCardLevelToReward(decimalToApproxNumber(rewardEntry.reward), normalizeCardLevel(cardLevel)) * globalRewardScale
 }
 
 function normalizeTriggerCount(triggerCount: number | null | undefined) {
@@ -321,6 +262,7 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
   const names = config.symbols.map((symbol) => symbol.name.trim())
   const lowerNames = new Set<string>()
   const globalRewardScale = 1 + options.rewardMultiplierPercent / 100
+  const costValue = decimalToApproxNumber(config.cost)
   const symbolCaps = config.symbols.map((symbol) => getSymbolCap(symbol, config.tiers, config.scratchCount))
   const hasCappedSymbols = symbolCaps.some((cap) => cap < config.scratchCount)
 
@@ -328,7 +270,7 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
     issues.push('组合名称不能为空。')
   }
 
-  if (!Number.isFinite(config.cost) || config.cost < 0) {
+  if (!isValidStoredDecimal(config.cost) || compareDecimalValues(config.cost, '0') < 0) {
     issues.push('购卡成本必须是大于等于 0 的数字。')
   }
 
@@ -400,10 +342,10 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
       if (!tierIdSet.has(rewardEntry.tierId)) {
         issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”存在无效的档位奖励。`)
       }
-      if (!Number.isFinite(rewardEntry.reward)) {
+      if (!isValidStoredDecimal(rewardEntry.reward)) {
         issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”的档位奖励必须是有效数字。`)
       }
-      if (getRewardMode(rewardEntry) === 'multiplier' && rewardEntry.reward < 0) {
+      if (getRewardMode(rewardEntry) === 'multiplier' && compareDecimalValues(rewardEntry.reward, '0') < 0) {
         issues.push(`符号“${names[symbolIndex] || `#${symbolIndex + 1}`}”的倍率必须大于等于 0。`)
       }
       if (rewardTierSet.has(rewardEntry.tierId)) {
@@ -549,8 +491,8 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
       parsedProbabilities: probabilityValues,
       stateCount,
       expectedGross: 0,
-      expectedNet: -config.cost,
-      roi: config.cost === 0 ? 0 : -1,
+      expectedNet: -costValue,
+      roi: costValue === 0 ? 0 : -1,
       maxReward: 0,
       ruleSummaries: defaultSummaries,
       payoutDistribution: [],
@@ -780,12 +722,12 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
     }
   }
 
-  const expectedNet = expectedGross - config.cost
+  const expectedNet = expectedGross - costValue
   const nextManualOpenResult: ManualOpenResult | null = includeManualOpenMetrics
     ? {
         expectedGross: manualOpenExpectedGross,
-        expectedNet: manualOpenExpectedGross - config.cost,
-        roi: config.cost === 0 ? 0 : (manualOpenExpectedGross - config.cost) / config.cost,
+        expectedNet: manualOpenExpectedGross - costValue,
+        roi: costValue === 0 ? 0 : (manualOpenExpectedGross - costValue) / costValue,
         maxReward: Number.isFinite(manualOpenMaxReward) ? manualOpenMaxReward : 0,
         payoutDistribution: includeManualOpenDistribution
           ? [...manualOpenPayoutMap!.entries()]
@@ -811,7 +753,7 @@ function calculateCombinationUncached(config: CombinationConfig, options: Calcul
     stateCount,
     expectedGross,
     expectedNet,
-    roi: config.cost === 0 ? 0 : expectedNet / config.cost,
+    roi: costValue === 0 ? 0 : expectedNet / costValue,
     maxReward: Number.isFinite(maxReward) ? maxReward : 0,
     ruleSummaries: includeRuleSummaries
       ? config.symbols.flatMap((symbol) => {

@@ -5,6 +5,7 @@ import {
   normalizeCardLevel,
   normalizeLuckLevels,
 } from './gameConfig'
+import { normalizeStoredDecimal } from './money'
 import type { AmountUnit, AppSettings, CombinationConfig, CombinationGroup, LuckProbabilityMap, MatchTier, SymbolReward, SymbolRewardMode } from '../types'
 
 const STORAGE_KEY = 'scritchy-combinations'
@@ -19,7 +20,7 @@ type LegacyPrizeRule = {
   id: string
   symbolId: string
   matchCount: number
-  reward: number
+  reward: number | string
 }
 
 type LegacySymbolConfig = {
@@ -39,7 +40,7 @@ type LegacyCombinationConfig = {
   groupId?: string
   name: string
   enabled?: boolean
-  cost: number
+  cost: number | string
   scratchCount: number
   cardLevel?: number
   symbols: LegacySymbolConfig[]
@@ -135,11 +136,11 @@ function normalizeRewardMode(rewardEntry: SymbolReward): SymbolRewardMode {
 }
 
 function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], legacyRules: LegacyPrizeRule[]) {
-  const rewardMap = new Map<string, { reward: number; rewardType: SymbolRewardMode }>()
+  const rewardMap = new Map<string, { reward: string; rewardType: SymbolRewardMode }>()
 
   symbol.rewards?.forEach((rewardEntry) => {
     rewardMap.set(rewardEntry.tierId, {
-      reward: rewardEntry.reward,
+      reward: normalizeStoredDecimal(rewardEntry.reward),
       rewardType: normalizeRewardMode(rewardEntry),
     })
   })
@@ -150,7 +151,7 @@ function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], 
       const matchingTier = tiers.find((tier) => tier.matchCount === rule.matchCount)
       if (matchingTier) {
         rewardMap.set(matchingTier.id, {
-          reward: rule.reward,
+          reward: normalizeStoredDecimal(rule.reward),
           rewardType: 'amount',
         })
       }
@@ -162,7 +163,7 @@ function normalizeSymbolRewards(symbol: LegacySymbolConfig, tiers: MatchTier[], 
     return {
       tierId: tier.id,
       rewardType: normalizedReward?.rewardType ?? 'amount',
-      reward: normalizedReward?.reward ?? 0,
+      reward: normalizedReward?.reward ?? '0',
     }
   })
 }
@@ -182,7 +183,7 @@ function normalizeCombination(combination: LegacyCombinationConfig, fallbackGrou
     groupId: combination.groupId || fallbackGroupId,
     name: combination.name,
     enabled: typeof combination.enabled === 'boolean' ? combination.enabled : true,
-    cost: combination.cost,
+    cost: normalizeStoredDecimal(combination.cost),
     scratchCount: combination.scratchCount,
     cardLevel: normalizeCardLevel(combination.cardLevel),
     tiers: fallbackTiers,

@@ -22,7 +22,7 @@ export type SymbolRewardMode = 'amount' | 'multiplier'
 export type SymbolReward = {
   tierId: string
   rewardType?: SymbolRewardMode
-  reward: number
+  reward: string
 }
 
 export type MatchTier = {
@@ -35,7 +35,7 @@ export type CombinationConfig = {
   groupId: string
   name: string
   enabled: boolean
-  cost: number
+  cost: string
   scratchCount: number
   cardLevel: number
   symbols: SymbolConfig[]

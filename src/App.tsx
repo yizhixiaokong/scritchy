@@ -10,7 +10,8 @@ import {
   getLuckLevelLabel,
   normalizeCardLevel,
 } from './lib/gameConfig'
-import { buildCalculationCacheKey, calculateCombinationCached, formatCompactCurrency, formatCurrency, formatCurrencyByUnit, formatPercent, getAmountUnitScale } from './lib/scratcher'
+import { buildCalculationCacheKey, calculateCombinationCached, formatCompactCurrency, formatCurrency, formatCurrencyByUnit, formatPercent } from './lib/scratcher'
+import { compareDecimalValues, convertStoredValueToUnitInput, convertUnitInputToStoredValue, decimalToApproxNumber, normalizeStoredDecimal } from './lib/money'
 import {
   exportCombinations,
   importCombinations,
@@ -106,7 +107,7 @@ function createSymbol(
   name: string,
   probabilityByLuck: Record<string, string>,
   tiers: MatchTier[],
-  rewards?: number[],
+  rewards?: Array<number | string>,
   triggerCount: number | null = null,
   isRepeatable = false,
 ): SymbolConfig {
@@ -119,7 +120,7 @@ function createSymbol(
     rewards: tiers.map((tier, index) => ({
       tierId: tier.id,
       rewardType: 'amount',
-      reward: rewards?.[index] ?? 0,
+      reward: normalizeStoredDecimal(rewards?.[index] ?? 0),
     })),
   }
 }
@@ -143,7 +144,7 @@ function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
       groupId: defaultGroup.id,
       name: '三格基础卡',
       enabled: true,
-      cost: 8,
+      cost: '8',
       scratchCount: 3,
       cardLevel: 0,
       tiers: baseTiers,
@@ -154,7 +155,7 @@ function createExamples(luckLevels = DEFAULT_LUCK_LEVELS): CombinationConfig[] {
       groupId: defaultGroup.id,
       name: '六格组队卡',
       enabled: true,
-      cost: 20,
+      cost: '20',
       scratchCount: 6,
       cardLevel: 1,
       tiers: teamTiers,
@@ -183,7 +184,7 @@ function createBlankCombination(luckLevels: number[], groupId: string): Combinat
     groupId,
     name: '新组合',
     enabled: true,
-    cost: 10,
+    cost: '10',
     scratchCount: 4,
     cardLevel: DEFAULT_CARD_LEVEL,
     tiers,
@@ -192,14 +193,14 @@ function createBlankCombination(luckLevels: number[], groupId: string): Combinat
 }
 
 function createDefaultRewardEntries(tiers: MatchTier[]) {
-  return tiers.map((tier) => ({ tierId: tier.id, rewardType: 'amount' as const, reward: 0 }))
+  return tiers.map((tier) => ({ tierId: tier.id, rewardType: 'amount' as const, reward: '0' }))
 }
 
 function getRewardMode(rewardEntry: SymbolReward | undefined): SymbolRewardMode {
   return rewardEntry?.rewardType === 'multiplier' ? 'multiplier' : 'amount'
 }
 
-function formatRewardInputValue(rewardEntry: SymbolReward | undefined, unitScale: number) {
+function formatRewardInputValue(rewardEntry: SymbolReward | undefined, unit: AmountUnit) {
   if (!rewardEntry) {
     return '0'
   }
@@ -208,10 +209,10 @@ function formatRewardInputValue(rewardEntry: SymbolReward | undefined, unitScale
     return `${rewardEntry.reward}x`
   }
 
-  return String(rewardEntry.reward / unitScale)
+  return convertStoredValueToUnitInput(rewardEntry.reward, unit)
 }
 
-function parseRewardDraftInput(rawValue: string, unitScale: number) {
+function parseRewardDraftInput(rawValue: string, unit: AmountUnit) {
   const normalizedValue = rawValue.trim()
   if (!normalizedValue || isTransientNumberInput(normalizedValue)) {
     return null
@@ -219,14 +220,17 @@ function parseRewardDraftInput(rawValue: string, unitScale: number) {
 
   const isMultiplier = /(?:x|X|倍)$/.test(normalizedValue)
   const numericPortion = isMultiplier ? normalizedValue.replace(/(?:x|X|倍)$/u, '').trim() : normalizedValue
-  const parsedValue = Number(numericPortion)
-  if (!Number.isFinite(parsedValue)) {
+  const parsedValue = normalizeStoredDecimal(numericPortion, '')
+  if (!parsedValue) {
     return null
   }
 
   return isMultiplier
     ? { rewardType: 'multiplier' as const, reward: parsedValue }
-    : { rewardType: 'amount' as const, reward: parsedValue * unitScale }
+    : (() => {
+        const storedValue = convertUnitInputToStoredValue(parsedValue, unit)
+        return storedValue ? { rewardType: 'amount' as const, reward: storedValue } : null
+      })()
 }
 
 function syncProbabilityMapToLuckLevels(probabilityByLuck: LuckProbabilityMap, luckLevels: number[]) {
@@ -361,15 +365,14 @@ function preventWheelValueChange(event: React.WheelEvent<HTMLInputElement>) {
 
 function parseAmountInputValue(value: string | number) {
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null
+    return Number.isFinite(value) ? normalizeStoredDecimal(value, '') : null
   }
 
   if (isTransientNumberInput(value)) {
     return null
   }
 
-  const parsedValue = Number(value)
-  return Number.isFinite(parsedValue) ? parsedValue : null
+  return normalizeStoredDecimal(value, '') || null
 }
 
 function formatAmountInputHintByUnit(value: string | number, unit: AmountUnit) {
@@ -378,8 +381,8 @@ function formatAmountInputHintByUnit(value: string | number, unit: AmountUnit) {
     return `当前分组按 ${getAmountUnitLabel(unit)} 输入`
   }
 
-  const absoluteValue = parsedValue * getAmountUnitScale(unit)
-  return formatCurrencyByUnit(absoluteValue, unit)
+  const absoluteValue = convertUnitInputToStoredValue(parsedValue, unit)
+  return absoluteValue ? formatCurrencyByUnit(absoluteValue, unit) : `当前分组按 ${getAmountUnitLabel(unit)} 输入`
 }
 
 function formatCompactAmountInputHint(value: string | number, unit: AmountUnit) {
@@ -388,12 +391,13 @@ function formatCompactAmountInputHint(value: string | number, unit: AmountUnit) 
     return ''
   }
 
-  return formatCompactCurrency(parsedValue * getAmountUnitScale(unit))
+  const absoluteValue = convertUnitInputToStoredValue(parsedValue, unit)
+  return absoluteValue ? formatCompactCurrency(absoluteValue) : ''
 }
 
 function formatRewardInputHint(value: string | number, unit: AmountUnit) {
   if (typeof value === 'string' && /(?:x|X|倍)$/.test(value.trim())) {
-    const parsedReward = parseRewardDraftInput(value, getAmountUnitScale(unit))
+    const parsedReward = parseRewardDraftInput(value, unit)
     return parsedReward ? `倍率 ${parsedReward.reward}x` : ''
   }
 
@@ -492,7 +496,9 @@ function getCombinationBadges(combination: CombinationConfig, result: Calculatio
 
   const hasPenalty = combination.symbols.some((symbol) =>
     symbol.rewards.some((rewardEntry) =>
-      getRewardMode(rewardEntry) === 'amount' ? rewardEntry.reward < 0 : rewardEntry.reward < 1,
+      getRewardMode(rewardEntry) === 'amount'
+        ? compareDecimalValues(rewardEntry.reward, '0') < 0
+        : compareDecimalValues(rewardEntry.reward, '1') < 0,
     ),
   )
   if (result.detailLevel === 'summary') {
@@ -518,26 +524,27 @@ function getCombinationBadges(combination: CombinationConfig, result: Calculatio
     return badges
   }
 
+  const costValue = decimalToApproxNumber(combination.cost)
   const netPayoutDistribution = result.payoutDistribution.map((bucket) => ({
-    net: bucket.reward - combination.cost,
+    net: bucket.reward - costValue,
     probability: bucket.probability,
   }))
   const lossProbability = netPayoutDistribution
     .filter((bucket) => bucket.net < 0)
     .reduce((sum, bucket) => sum + bucket.probability, 0)
   const extraLossProbability = netPayoutDistribution
-    .filter((bucket) => bucket.net < -combination.cost)
+    .filter((bucket) => bucket.net < -costValue)
     .reduce((sum, bucket) => sum + bucket.probability, 0)
   const profitProbability = netPayoutDistribution
     .filter((bucket) => bucket.net > 0)
     .reduce((sum, bucket) => sum + bucket.probability, 0)
-  const solidProfitThreshold = combination.cost > 0 ? combination.cost * 0.5 : 1
+  const solidProfitThreshold = costValue > 0 ? costValue * 0.5 : 1
   const solidProfitProbability = netPayoutDistribution
     .filter((bucket) => bucket.net >= solidProfitThreshold)
     .reduce((sum, bucket) => sum + bucket.probability, 0)
   const worstNet = netPayoutDistribution.reduce((currentWorst, bucket) => Math.min(currentWorst, bucket.net), 0)
-  const worstLossRatio = combination.cost > 0 ? Math.abs(Math.min(worstNet, 0)) / combination.cost : Math.abs(Math.min(worstNet, 0))
-  const profitBufferRatio = combination.cost > 0 ? result.expectedNet / combination.cost : result.expectedNet
+  const worstLossRatio = costValue > 0 ? Math.abs(Math.min(worstNet, 0)) / costValue : Math.abs(Math.min(worstNet, 0))
+  const profitBufferRatio = costValue > 0 ? result.expectedNet / costValue : result.expectedNet
 
   let riskScore = 0
 
@@ -797,7 +804,7 @@ function App() {
 
   const getGroupById = (groupId: string) => groupMap.get(groupId) ?? groups[0] ?? defaultSeed.groups[0]
 
-  const formatGroupedCurrency = (value: number, groupId: string) => formatCurrencyByUnit(value, getGroupById(groupId).baseUnit)
+  const formatGroupedCurrency = (value: string | number, groupId: string) => formatCurrencyByUnit(value, getGroupById(groupId).baseUnit)
 
   const updateCombination = (combinationId: string, updater: (current: CombinationConfig) => CombinationConfig) => {
     setCombinations((current) => current.map((combination) => (combination.id === combinationId ? updater(combination) : combination)))
@@ -1089,7 +1096,6 @@ function App() {
 
   const modalGroup = combinationModal ? getGroupById(combinationModal.draft.groupId) : groups[0] ?? defaultSeed.groups[0]
   const modalUnit = modalGroup?.baseUnit ?? 'base'
-  const modalUnitScale = getAmountUnitScale(modalUnit)
   const globalLuckLevelCount = settings.luckLevels.length
   const maxGlobalLuckLevel = settings.luckLevels[settings.luckLevels.length - 1] ?? settings.luckLevel
   const maxEditingLuckLevel = settings.luckLevels[settings.luckLevels.length - 1] ?? editingLuckLevel
@@ -1580,17 +1586,61 @@ function App() {
                 <label className="money-field-card">
                   <div className="field-label-row">
                     <span>购卡成本</span>
-                    <small className="inline-field-hint">{formatAmountInputHintByUnit(combinationModal.draft.cost / modalUnitScale, modalUnit)}</small>
+                    {(() => {
+                      const costInputKey = '__combination-cost__'
+                      const costInputValue = draftInputValues[costInputKey] ?? convertStoredValueToUnitInput(combinationModal.draft.cost, modalUnit)
+
+                      return <small className="inline-field-hint">{formatAmountInputHintByUnit(costInputValue, modalUnit)}</small>
+                    })()}
                   </div>
                   <div className="money-input-stack">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={combinationModal.draft.cost / modalUnitScale}
-                      onWheel={preventWheelValueChange}
-                      onChange={(event) => updateDraftCombination((current) => ({ ...current, cost: Number(event.target.value) * modalUnitScale }))}
-                    />
+                    {(() => {
+                      const costInputKey = '__combination-cost__'
+                      const costInputValue = draftInputValues[costInputKey] ?? convertStoredValueToUnitInput(combinationModal.draft.cost, modalUnit)
+
+                      return (
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={costInputValue}
+                          onChange={(event) => {
+                            const nextValue = event.target.value
+                            setDraftInputValues((current) => ({
+                              ...current,
+                              [costInputKey]: nextValue,
+                            }))
+
+                            if (isTransientNumberInput(nextValue)) {
+                              return
+                            }
+
+                            const parsedCost = convertUnitInputToStoredValue(nextValue, modalUnit)
+                            if (!parsedCost) {
+                              return
+                            }
+
+                            updateDraftCombination((current) => ({ ...current, cost: parsedCost }))
+                          }}
+                          onBlur={() => {
+                            const rawValue = draftInputValues[costInputKey]
+                            if (rawValue === undefined) {
+                              return
+                            }
+
+                            const parsedCost = convertUnitInputToStoredValue(rawValue, modalUnit)
+                            const nextCost = parsedCost ?? combinationModal.draft.cost
+
+                            setDraftInputValues((current) => {
+                              const nextInputs = { ...current }
+                              delete nextInputs[costInputKey]
+                              return nextInputs
+                            })
+
+                            updateDraftCombination((current) => ({ ...current, cost: nextCost }))
+                          }}
+                        />
+                      )
+                    })()}
                   </div>
                 </label>
                 <label>
@@ -1616,7 +1666,7 @@ function App() {
                           tiers: [...current.tiers, nextTier],
                           symbols: current.symbols.map((symbol) => ({
                             ...symbol,
-                            rewards: [...symbol.rewards, { tierId: nextTier.id, rewardType: 'amount' as const, reward: 0 }],
+                            rewards: [...symbol.rewards, { tierId: nextTier.id, rewardType: 'amount' as const, reward: '0' }],
                           })),
                         }
                       })
@@ -1857,7 +1907,7 @@ function App() {
                       {combinationModal.draft.tiers.map((tier) => {
                         const rewardEntry = symbol.rewards.find((entry) => entry.tierId === tier.id)
                         const rewardInputKey = `${symbol.id}:${tier.id}:reward`
-                        const rewardInputValue = draftInputValues[rewardInputKey] ?? formatRewardInputValue(rewardEntry, modalUnitScale)
+                        const rewardInputValue = draftInputValues[rewardInputKey] ?? formatRewardInputValue(rewardEntry, modalUnit)
 
                         return (
                           <div key={`${symbol.id}-${tier.id}`} className="money-input-stack money-input-cell compact-money-stack">
@@ -1876,7 +1926,7 @@ function App() {
                                   return
                                 }
 
-                                const parsedReward = parseRewardDraftInput(nextValue, modalUnitScale)
+                                const parsedReward = parseRewardDraftInput(nextValue, modalUnit)
                                 if (!parsedReward) {
                                   return
                                 }
@@ -1901,8 +1951,8 @@ function App() {
                                   return
                                 }
 
-                                const fallbackValue = rewardEntry ?? { tierId: tier.id, rewardType: 'amount' as const, reward: 0 }
-                                const parsedReward = parseRewardDraftInput(rawValue, modalUnitScale)
+                                const fallbackValue = rewardEntry ?? { tierId: tier.id, rewardType: 'amount' as const, reward: '0' }
+                                const parsedReward = parseRewardDraftInput(rawValue, modalUnit)
                                 const nextValue = parsedReward ?? {
                                   rewardType: getRewardMode(fallbackValue),
                                   reward: fallbackValue.reward,
