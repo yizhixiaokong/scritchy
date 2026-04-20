@@ -304,7 +304,6 @@ type ComboBadge = {
 
 type PositiveLuckInfo = {
   firstPositiveLevel: number | null
-  currentPositive: boolean
 }
 
 type CombinationModalState = {
@@ -826,12 +825,11 @@ function App() {
 
       nextMap.set(combination.id, {
         firstPositiveLevel,
-        currentPositive: firstPositiveLevel !== null && settings.luckLevel >= firstPositiveLevel,
       })
     })
 
     return nextMap
-  }, [combinations, settings.luckLevels, settings.luckLevel, settings.rewardMultiplierPercent])
+  }, [combinations, settings.luckLevels, settings.rewardMultiplierPercent])
 
   const activeResults = results.filter((entry) => entry.combination.enabled)
   const validResults = activeResults.filter((entry) => entry.result.valid)
@@ -1346,6 +1344,7 @@ function App() {
                       }
 
                       const firstPositiveLevel = positiveLuckInfo.firstPositiveLevel
+                      const currentPositive = firstPositiveLevel !== null && settings.luckLevel >= firstPositiveLevel
 
                       if (firstPositiveLevel === null) {
                         return (
@@ -1357,7 +1356,7 @@ function App() {
                         )
                       }
 
-                      if (positiveLuckInfo.currentPositive) {
+                      if (currentPositive) {
                         return (
                           <div className="summary-positive-start-card tone-good">
                             <span className="summary-positive-start-kicker">首次转正运气等级</span>
