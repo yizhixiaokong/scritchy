@@ -387,7 +387,7 @@ export function saveStoredSettings(settings: AppSettings) {
 
 export async function loadDefaultTemplate(): Promise<{ groups: CombinationGroup[]; combinations: CombinationConfig[] } | null> {
   try {
-    const response = await fetch('/default-template.json')
+    const response = await fetch(`${import.meta.env.BASE_URL}default-template.json`)
     if (!response.ok) {
       return null
     }
