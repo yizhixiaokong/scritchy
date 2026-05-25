@@ -385,6 +385,29 @@ export function saveStoredSettings(settings: AppSettings) {
   return writeToStore(SETTINGS_STORAGE_KEY, settings)
 }
 
+export async function loadDefaultTemplate(): Promise<{ groups: CombinationGroup[]; combinations: CombinationConfig[] } | null> {
+  try {
+    const response = await fetch('/default-template.json')
+    if (!response.ok) {
+      return null
+    }
+
+    const parsed = await response.json()
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as ImportPayload).combinations)) {
+      return null
+    }
+
+    const normalizedGroups = normalizeGroups((parsed as ImportPayload).groups)
+    const fallbackGroupId = normalizedGroups[0].id
+    return {
+      groups: normalizedGroups,
+      combinations: (parsed as ImportPayload).combinations!.map((combination) => normalizeCombination(combination, fallbackGroupId)),
+    }
+  } catch {
+    return null
+  }
+}
+
 export function exportCombinations(groups: CombinationGroup[], combinations: CombinationConfig[]) {
   const blob = new Blob([JSON.stringify({ groups, combinations }, null, 2)], {
     type: 'application/json',

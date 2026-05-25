@@ -15,6 +15,7 @@ import { compareDecimalValues, convertStoredValueToUnitInput, convertUnitInputTo
 import {
   exportCombinations,
   importCombinations,
+  loadDefaultTemplate,
   loadStoredCombinations,
   loadStoredGroups,
   loadStoredSettings,
@@ -678,14 +679,23 @@ function App() {
         return
       }
 
+      const isFirstLaunch = !storedCombinations
+      const defaultTemplate = isFirstLaunch ? await loadDefaultTemplate() : null
+
       const fallbackSeed = createExampleSeed(storedSettings.luckLevels)
       const baseCombinations = syncCombinationsToLuckLevels(
-        storedCombinations ?? fallbackSeed.combinations,
+        storedCombinations ?? defaultTemplate?.combinations ?? fallbackSeed.combinations,
         storedSettings.luckLevels,
       )
       const migrated = migrateLuckLevelsToZeroBase(baseCombinations, storedSettings)
 
-      setGroups(storedGroups.length > 0 ? storedGroups : fallbackSeed.groups)
+      const resolvedGroups = defaultTemplate?.groups && defaultTemplate.groups.length > 0
+        ? defaultTemplate.groups
+        : storedGroups.length > 0
+          ? storedGroups
+          : fallbackSeed.groups
+
+      setGroups(resolvedGroups)
       setCombinations(migrated.combinations)
       setSettings(migrated.settings)
       setEditingLuckLevel(migrated.settings.luckLevel)
@@ -1145,7 +1155,7 @@ function App() {
             <div className="hero-intro">
               <div className="hero-copy-stack">
                 <span className="eyebrow">Scritchy Studio</span>
-                <h1>刮刮乐组合收益工作台</h1>
+                <h1>"刮个爽"组合收益工作台</h1>
                 <p className="hero-copy">
                   用精确枚举而不是蒙特卡洛去核算每一种刮法的期望奖惩、净收益和 ROI。顶部统一控制全局运气等级与倍率，每张卡片继续保留独立等级、手开建议和分组单位。
                 </p>

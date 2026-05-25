@@ -1,73 +1,97 @@
-# React + TypeScript + Vite
+# Scritchy — "刮个爽"组合收益工作台
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+["刮个爽"](https://store.steampowered.com/app/3948120) 是一款 Steam 上的刮刮乐模拟游戏。本工具基于**精确枚举**（非蒙特卡洛模拟）分析游戏中的刮法组合，配置规则后自动计算期望奖惩、净收益、ROI、风险等级，并给出"手开建议"。
 
-Currently, two official plugins are available:
+## 核心功能
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **精确枚举计算** — 遍历所有可能的刮开结果，精确计算期望值，不做随机采样
+- **组合配置** — 自定义符号、出现概率、中奖档位（相同图案数量）、奖惩金额/倍率
+- **全局运气等级** — 统一控制所有符号的出现概率偏移，支持多档位切换和自定义上限
+- **卡面等级** — 独立等级系统，奖惩按 `A(n) = round(base × 1.3^n)` 缩放，最高 10 级
+- **全局倍率** — 对奖惩金额施加统一倍率，成本保持不变
+- **手开建议** — 模拟"看到符号后再选择最优区域打开"的策略，对比全开期望
+- **风险评级** — 综合亏损概率、额外亏损概率、最大亏损比例、盈利缓冲等指标，给出低/中/高风险判定
+- **首次转正检测** — 自动找出每个组合在哪个运气等级开始扭亏为盈
+- **分组管理** — 按票种或玩法拆分组合，分组独立设置基础金额单位
+- **大数单位** — 支持 K / M / B / T / Qa / Qi / Sx / Sp / Oc / No / Dc / Ud 等金额单位
+- **计算结果分级** — 提供快速/基础/分布/完整四种计算精度，大数据量自动降级
+- **IndexedDB 持久化** — 所有配置自动保存到浏览器数据库
+- **JSON 导入/导出** — 支持配置分享和备份，兼容旧版数据格式
+- **草稿恢复** — 编辑弹窗未保存内容自动缓存到 sessionStorage，10 分钟内可恢复
+- **Web Worker 异步计算** — 复杂组合的计算在后台线程执行，不阻塞 UI
+- **默认数据模板** — 首次启动自动加载 `public/default-template.json` 作为初始配置，基于当前游戏版本手工整理的各等级数据
 
-## React Compiler
+## 计算模式
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+| 模式 | 说明 |
+|------|------|
+| 自动 | 状态数超过 50,000 时自动使用快速模式 |
+| 快速 | 仅输出期望值、净收益、ROI 等核心指标，大状态空间会自动剪枝 |
+| 基础 | 额外展示每条规则的期望贡献 |
+| 分布 | 额外展示所有可能结果的概率分布 |
+| 完整 | 额外展示手开策略的结果分布 |
 
-## Expanding the ESLint configuration
+## 技术栈
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+| 类别 | 技术 |
+|------|------|
+| 框架 | React 19 + TypeScript |
+| 构建 | Vite 8 |
+| 精确计算 | decimal.js（80 位精度） |
+| 持久化 | IndexedDB + sessionStorage |
+| 异步计算 | Web Worker |
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## 项目结构
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```
+src/
+├── App.tsx                      # 主应用组件（UI 与状态管理）
+├── App.css                      # 全局样式
+├── main.tsx                     # 入口文件
+├── index.css                    # 基础样式重置
+├── types.ts                     # TypeScript 类型定义
+├── lib/
+│   ├── gameConfig.ts            # 游戏配置常量（运气等级、卡面等级等）
+│   ├── scratcher.ts             # 核心计算引擎（枚举、概率、收益）
+│   ├── money.ts                 # 金额处理（大数单位、decimal.js 封装）
+│   └── storage.ts               # 持久化（IndexedDB、导入导出、数据迁移）
+├── workers/
+│   └── calculate.worker.ts      # Web Worker 计算线程
+public/
+└── default-template.json        # 默认数据模板（首次启动自动加载）
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## 快速开始
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+```bash
+# 安装依赖
+npm install
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+# 启动开发服务器（默认端口 4321）
+npm run dev
+
+# 构建生产版本
+npm run build
+
+# 预览构建结果（默认端口 4322）
+npm run preview
 ```
+
+## 使用说明
+
+1. **分组管理** — 左侧边栏可以创建多个分组，每个分组独立设置基础金额单位
+2. **创建组合** — 在分组内新增组合，配置卡面数量、符号、概率、档位和奖惩
+3. **调整参数** — 通过侧边栏调整全局运气等级、全局倍率，每张卡独立调整卡面等级
+4. **查看结果** — 主页表格展示所有组合的期望净收益、ROI 等对比数据
+5. **风险判断** — 每张卡片显示风险等级、正/负期望、手开建议等标签
+6. **导出/导入** — 使用工具栏按钮导出配置为 JSON 文件，或导入已有配置
+
+## 运气等级说明
+
+运气等级是一个从 0 开始的整数序列，默认为 0-4 共 5 档。每个符号在不同运气等级下可以设置不同的出现概率。等级越高通常意味着高价值符号出现概率越高，但具体概率分布由用户自行配置。
+
+通过侧边栏的"增加上限"/"减少上限"按钮可以调整运气等级数量，所有组合的符号概率会自动同步扩展或裁剪。
+
+## 手开策略
+
+"手开"模拟的是玩家可以先观察刮开结果，再决定只打开最优区域的策略。工具会比较全开期望和手开期望，如果手开期望显著更高，会标记"建议手开"。
