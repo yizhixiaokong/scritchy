@@ -385,7 +385,22 @@ export function saveStoredSettings(settings: AppSettings) {
   return writeToStore(SETTINGS_STORAGE_KEY, settings)
 }
 
-export async function loadDefaultTemplate(): Promise<{ groups: CombinationGroup[]; combinations: CombinationConfig[] } | null> {
+function deriveLuckLevelsFromCombinations(combinations: CombinationConfig[]) {
+  const maxLevel = combinations.reduce((currentMax, combination) =>
+    combination.symbols.reduce((symbolMax, symbol) =>
+      Object.keys(symbol.probabilityByLuck).reduce((keyMax, key) => {
+        const level = Number(key)
+        return Number.isInteger(level) && level > keyMax ? level : keyMax
+      }, symbolMax),
+      currentMax,
+    ),
+    0,
+  )
+
+  return Array.from({ length: maxLevel + 1 }, (_, index) => index)
+}
+
+export async function loadDefaultTemplate(): Promise<{ groups: CombinationGroup[]; combinations: CombinationConfig[]; luckLevels: number[] } | null> {
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}default-template.json`)
     if (!response.ok) {
@@ -399,9 +414,11 @@ export async function loadDefaultTemplate(): Promise<{ groups: CombinationGroup[
 
     const normalizedGroups = normalizeGroups((parsed as ImportPayload).groups)
     const fallbackGroupId = normalizedGroups[0].id
+    const normalizedCombinations = (parsed as ImportPayload).combinations!.map((combination) => normalizeCombination(combination, fallbackGroupId))
     return {
       groups: normalizedGroups,
-      combinations: (parsed as ImportPayload).combinations!.map((combination) => normalizeCombination(combination, fallbackGroupId)),
+      combinations: normalizedCombinations,
+      luckLevels: deriveLuckLevelsFromCombinations(normalizedCombinations),
     }
   } catch {
     return null

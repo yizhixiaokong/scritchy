@@ -682,12 +682,16 @@ function App() {
       const isFirstLaunch = !storedCombinations
       const defaultTemplate = isFirstLaunch ? await loadDefaultTemplate() : null
 
-      const fallbackSeed = createExampleSeed(storedSettings.luckLevels)
+      const effectiveSettings = defaultTemplate?.luckLevels
+        ? { ...storedSettings, luckLevels: defaultTemplate.luckLevels, luckLevel: Math.min(storedSettings.luckLevel, defaultTemplate.luckLevels.length - 1) }
+        : storedSettings
+
+      const fallbackSeed = createExampleSeed(effectiveSettings.luckLevels)
       const baseCombinations = syncCombinationsToLuckLevels(
         storedCombinations ?? defaultTemplate?.combinations ?? fallbackSeed.combinations,
-        storedSettings.luckLevels,
+        effectiveSettings.luckLevels,
       )
-      const migrated = migrateLuckLevelsToZeroBase(baseCombinations, storedSettings)
+      const migrated = migrateLuckLevelsToZeroBase(baseCombinations, effectiveSettings)
 
       const resolvedGroups = defaultTemplate?.groups && defaultTemplate.groups.length > 0
         ? defaultTemplate.groups
